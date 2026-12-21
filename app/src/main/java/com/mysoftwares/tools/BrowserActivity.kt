@@ -37,6 +37,8 @@ class BrowserActivity : FragmentActivity() {
     private val user = Autofill.user
     private val pass = Autofill.pass
     private val startUrl = Autofill.url
+    private var desktop = false
+    private lateinit var mobileUa: String
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,11 +51,17 @@ class BrowserActivity : FragmentActivity() {
         val close = Button(this).apply { text = "✕"; setOnClickListener { finish() } }
         val fill = Button(this).apply { text = "Fill"; setOnClickListener {
             Toast.makeText(this@BrowserActivity, "Filling on ${Uri.parse(web.url ?: startUrl).host}", Toast.LENGTH_SHORT).show(); inject() } }
+        desktop = getSharedPreferences(Config.PREFS, MODE_PRIVATE).getBoolean("browser_desktop", false)
+        val mode = Button(this).apply { setOnClickListener {
+            desktop = !desktop
+            getSharedPreferences(Config.PREFS, MODE_PRIVATE).edit().putBoolean("browser_desktop", desktop).apply()
+            applyMode(this); web.reload()
+        } }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor("#F4F5FB")); setPadding(dp(8), dp(8), dp(8), dp(8))
             addView(close); addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
-            addView(fill)
+            addView(mode); addView(fill)
         }
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         web = WebView(this).apply {
@@ -61,6 +69,7 @@ class BrowserActivity : FragmentActivity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            settings.setSupportZoom(true); settings.builtInZoomControls = true; settings.displayZoomControls = false
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(v: WebView, p: Int) { progress.progress = p; progress.visibility = if (p < 100) android.view.View.VISIBLE else android.view.View.GONE }
@@ -80,8 +89,24 @@ class BrowserActivity : FragmentActivity() {
             addView(bar); addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
             addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         })
+        mobileUa = web.settings.userAgentString
+        applyMode(mode)
         web.loadUrl(startUrl)
         onBackPressedDispatcher.addCallback(this) { if (web.canGoBack()) web.goBack() else finish() }
+    }
+
+    /** Desktop mode: a desktop Chrome user agent plus a wide layout viewport, so sites serve their full desktop page. */
+    private fun applyMode(button: Button) {
+        val st = web.settings
+        if (desktop) {
+            val chrome = Regex("Chrome/([\\d.]+)").find(mobileUa)?.groupValues?.get(1) ?: "120.0.0.0"
+            st.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36"
+            st.useWideViewPort = true; st.loadWithOverviewMode = true
+        } else {
+            st.userAgentString = mobileUa
+            st.useWideViewPort = false; st.loadWithOverviewMode = false
+        }
+        button.text = if (desktop) "📱 Mobile" else "🖥 Desktop"
     }
 
     private fun sameSite(a: String?, b: String?): Boolean =
