@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -120,7 +119,6 @@ class MainActivity : FragmentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         prefs.getString("tree", null)?.let { treeUri = Uri.parse(it); folderName = Backup.folderName(this, Uri.parse(it)) }
         UiUpdater.dropStale(this)
         Reminders.schedule(this)
