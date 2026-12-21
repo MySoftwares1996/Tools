@@ -3,6 +3,10 @@ package com.mysoftwares.tools
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -42,9 +46,24 @@ object Backup {
         return String(c.doFinal(data, 32, data.size - 32))
     }
 
+    /** Everything that goes into a backup: logins, notes, dates, ID cards and their (decrypted) photos. */
+    fun buildPayload(ctx: Context, entries: List<Entry>): String {
+        val media = JSONObject()
+        val crypto = Vault(ctx, "cards.bin")
+        File(ctx.filesDir, "media").listFiles { f -> f.name.endsWith(".enc") }?.forEach { f ->
+            media.put(f.name.removeSuffix(".enc"), Base64.encodeToString(crypto.loadBytes(f), Base64.NO_WRAP))
+        }
+        return JSONObject()
+            .put("entries", JSONArray(Vault.toJson(entries)))
+            .put("notes", JSONArray(Vault(ctx, "notes.bin").loadText() ?: "[]"))
+            .put("dates", JSONArray(Vault(ctx, "dates.bin").loadText() ?: "[]"))
+            .put("cards", JSONArray(crypto.loadText() ?: "[]"))
+            .put("media", media).toString()
+    }
+
     fun folderName(ctx: Context, tree: Uri): String? = DocumentFile.fromTreeUri(ctx, tree)?.name
 
-    fun writeToFolder(ctx: Context, tree: Uri, bytes: ByteArray) {
+    @Synchronized fun writeToFolder(ctx: Context, tree: Uri, bytes: ByteArray) {
         val dir = DocumentFile.fromTreeUri(ctx, tree) ?: error("Backup folder not available")
         // Write a new file first and only then replace the old backup, so a failure never loses the last good one.
         val tmpName = "$FILE_NAME.new"

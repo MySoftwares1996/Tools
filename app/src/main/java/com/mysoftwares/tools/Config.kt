@@ -5,7 +5,8 @@ object Config {
     const val PREFS = "tools_prefs"
     const val AUTO_LOCK_MS = 30_000L          // re-lock after this long in the background
     const val CLIPBOARD_CLEAR_MS = 60_000L    // wipe copied passwords/PINs after this long
-    const val REMINDER_HOUR = 9               // daily reminder check time (24h)
+    const val REMINDER_HOUR = 9
+    const val AUTO_BACKUP_HOUR = 2            // auto-backup runs around 2:30 at night               // daily reminder check time (24h)
     const val PBKDF2_ITERATIONS = 210_000
     const val MIN_BACKUP_PASSWORD = 8
     const val MAX_IMAGE_DIM = 1800            // photos are downscaled to this many pixels on the long side

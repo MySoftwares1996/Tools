@@ -211,7 +211,9 @@ class MainActivity : FragmentActivity() {
     private fun stateJson() = JSONObject()
         .put("unlocked", unlocked).put("versionName", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
         .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
-        .put("broken", vaultBroken).put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
+        .put("broken", vaultBroken)
+        .put("autoOn", prefs.getBoolean("auto_on", false)).put("autoDays", prefs.getInt("auto_days", 1))
+        .put("lastAuto", prefs.getLong("last_auto", 0)).put("lastAutoMsg", prefs.getString("last_auto_msg", "") ?: "").put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
     private fun emit(event: String, payload: JSONObject) = runOnUiThread {
         if (::web.isInitialized)
@@ -445,17 +447,7 @@ class MainActivity : FragmentActivity() {
                     check(!vaultBroken) { "Saved data could not be read, so there is nothing safe to back up" }
                     val tree = treeUri ?: error("Choose a backup folder first")
                     val bytes = withContext(Dispatchers.Default) {
-                        val payload = JSONObject()
-                            .put("entries", JSONArray(Vault.toJson(synchronized(entries) { entries.toList() })))
-                            .put("notes", JSONArray(notesStore.loadText() ?: "[]"))
-                            .put("dates", JSONArray(datesStore.loadText() ?: "[]"))
-                            .put("cards", JSONArray(cardsStore.loadText() ?: "[]"))
-                            .put("media", JSONObject().also { m ->
-                                mediaDir.listFiles { f -> f.name.endsWith(".enc") }?.forEach { f ->
-                                    m.put(f.name.removeSuffix(".enc"), Base64.encodeToString(cardsStore.loadBytes(f), Base64.NO_WRAP))
-                                }
-                            }).toString()
-                        Backup.encrypt(payload, password)
+                        Backup.encrypt(Backup.buildPayload(this@MainActivity, synchronized(entries) { entries.toList() }), password)
                     }
                     withContext(Dispatchers.IO) { Backup.writeToFolder(this@MainActivity, tree, bytes) }
                     val now = System.currentTimeMillis()
@@ -463,6 +455,31 @@ class MainActivity : FragmentActivity() {
                     r.put("message", "Backup saved to ${folderName ?: "folder"}").put("lastBackup", now)
                 } catch (e: Exception) { r.put("message", "Backup failed: ${e.message}") }
                 emit("backup", r)
+            }
+        }
+
+        /** Turns scheduled backup on/off. Turning it on makes one backup straight away, to prove it works. */
+        @JavascriptInterface fun setAutoBackup(on: Boolean, days: Int, password: String) {
+            if (!unlocked) return
+            lifecycleScope.launch {
+                val r = JSONObject()
+                try {
+                    if (!on) { AutoBackup.disable(this@MainActivity); r.put("ok", true).put("message", "Auto-backup turned off") }
+                    else {
+                        check(treeUri != null) { "Choose a backup folder first" }
+                        check(!vaultBroken) { "Saved data could not be read, so there is nothing safe to back up" }
+                        require(days == 1 || days == 7) { "Bad schedule" }
+                        if (password.isNotEmpty()) {
+                            require(password.length >= Config.MIN_BACKUP_PASSWORD) { "Password must be at least ${Config.MIN_BACKUP_PASSWORD} characters" }
+                            AutoBackup.setPassword(this@MainActivity, password)
+                        }
+                        check(AutoBackup.hasPassword(this@MainActivity)) { "Set a backup password first" }
+                        withContext(Dispatchers.IO) { AutoBackup.run(this@MainActivity) }
+                        AutoBackup.enable(this@MainActivity, days)
+                        r.put("ok", true).put("message", if (days == 1) "Auto-backup on: every night" else "Auto-backup on: every week")
+                    }
+                } catch (e: Exception) { r.put("ok", false).put("message", "Auto-backup: ${e.message}") }
+                emit("autobackup", r)
             }
         }
 

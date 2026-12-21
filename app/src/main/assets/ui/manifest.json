@@ -1,5 +1,5 @@
 {
-  "version": 6,
-  "minAppVersion": 8,
+  "version": 7,
+  "minAppVersion": 10,
   "files": ["index.html", "style.css", "app.js"]
 }

@@ -134,7 +134,19 @@
       bigCard('📁', 'Backup folder', (i.folderName ? 'Saving to: ' + esc(i.folderName) : 'No folder chosen yet.') +
         '\nTap to choose. In the picker open the ☰ menu, select Google Drive, then pick or create a folder.', 'chooseFolder') +
       bigCard('☁️', 'Back up now', (i.folderName ? 'Saves an encrypted tools-backup.tlb into that folder.' : 'Choose a folder first.') + esc(last), 'backupNow') +
+      autoCard(i) +
       bigCard('♻️', 'Restore from backup', 'Pick a backup file. Items are merged into your vault; nothing is deleted.', 'restorePick');
+  }
+  function autoCard(i) {
+    var last = i.lastAuto ? '\nLast auto-backup: ' + new Date(i.lastAuto).toLocaleString() : '';
+    var fail = i.lastAutoMsg && i.lastAutoMsg !== 'OK' ? '\n⚠ Last problem: ' + i.lastAutoMsg : '';
+    if (!i.folderName) return '<div class="card"><h3 style="margin:0 0 6px;font-weight:500">🕑 Auto-backup</h3><p class="muted" style="margin:0">Choose a backup folder first, then you can schedule backups.</p></div>';
+    if (!i.autoOn) return bigCard('🕑', 'Auto-backup', 'Back up by itself on a schedule, to the folder above. You set the password once.', 'autoOn');
+    var d = i.autoDays || 1;
+    return '<div class="card"><h3 style="margin:0 0 6px;font-weight:500">🕑 Auto-backup is on</h3><p class="muted" style="margin:0;white-space:pre-line">Runs about 2:30 at night when on Wi-Fi or data. Needs the phone to be on.' + esc(last) + esc(fail) + '</p>' +
+      '<div class="chips" style="margin-top:12px"><button class="chip' + (d === 1 ? ' on' : '') + '" data-a="autoDays" data-d="1">Every night</button>' +
+      '<button class="chip' + (d === 7 ? ' on' : '') + '" data-a="autoDays" data-d="7">Every week</button></div>' +
+      '<div class="actions" style="justify-content:flex-start"><button class="btn danger" data-a="autoOff">Turn off</button></div></div>';
   }
 
   /* ---------- vault list ---------- */
@@ -426,6 +438,9 @@
       S.cards = S.cards.filter(function (x) { return x.id !== t.dataset.id; });
       N.saveCards(JSON.stringify(S.cards)); draft && (draft.added = []); closeOverlay(); renderList();
     },
+    autoOn: function () { pwSheet(true, 'auto'); },
+    autoOff: function () { N.setAutoBackup(false, 1, ''); },
+    autoDays: function (t) { N.setAutoBackup(true, parseInt(t.dataset.d, 10), ''); toast('Updating schedule…'); },
     scanQr: function () { N.scanQr(); },
     scanDoc: function () { N.scanDocument(); },
     qrCopy: function () { N.copy('Scanned code', S.qr, false); },
@@ -481,8 +496,8 @@
       var pw = val('pw1');
       if (pw.length < 8) return toast('Password must be at least 8 characters');
       if (t.dataset.confirm === '1' && pw !== val('pw2')) return toast('Passwords do not match');
-      closeOverlay(); toast(t.dataset.do === 'backup' ? 'Encrypting backup…' : 'Restoring…');
-      if (t.dataset.do === 'backup') N.backupNow(pw); else N.restore(pw);
+      closeOverlay(); toast(t.dataset.do === 'restore' ? 'Restoring…' : 'Encrypting backup…');
+      if (t.dataset.do === 'backup') N.backupNow(pw); else if (t.dataset.do === 'auto') N.setAutoBackup(true, 1, pw); else N.restore(pw);
     },
     installApk: function () { N.installApk(); },
     reloadUi: function () { N.reload(); }
@@ -516,6 +531,7 @@
       case 'locked': draft = null; S.entries = []; S.cards = []; S.notes = []; S.dates = []; S.qr = null; S.info = {}; S.checked = false; go('lock'); break;
       case 'folder': S.info.folderName = d.name; if (S.screen === 'backup') go('backup'); break;
       case 'backup': S.info.lastBackup = d.lastBackup || S.info.lastBackup; toast(d.message); if (S.screen === 'backup') go('backup'); break;
+      case 'autobackup': toast(d.message); refreshInfo(); if (S.screen === 'backup') go('backup'); break;
       case 'restorePicked': pwSheet(false, 'restore'); break;
       case 'restore':
         toast(d.message);
