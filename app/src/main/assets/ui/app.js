@@ -29,6 +29,57 @@
     var o = mk(t.getFullYear()); if (o < t) o = mk(t.getFullYear() + 1);
     return { date: o, days: Math.round((o - t) / 864e5) };
   }
+  /* ---------- generator (secure random, rejection sampling: no modulo bias) ---------- */
+  var G = { upper: true, lower: true, digits: true, symbols: true, pinLen: 6 };
+  var CLS = { upper: 'ABCDEFGHJKLMNPQRSTUVWXYZ', lower: 'abcdefghijkmnopqrstuvwxyz', digits: '23456789', symbols: '!@#$%^&*-_=+?' };
+  function rnd(n) {
+    var a = new Uint32Array(1), max = Math.floor(4294967296 / n) * n;
+    do { crypto.getRandomValues(a); } while (a[0] >= max);
+    return a[0] % n;
+  }
+  function genPassword(len) {
+    var sets = Object.keys(CLS).filter(function (k) { return G[k]; }).map(function (k) { return CLS[k]; });
+    if (!sets.length) return '';
+    var pool = sets.join(''), out = sets.map(function (s) { return s[rnd(s.length)]; });
+    while (out.length < len) out.push(pool[rnd(pool.length)]);
+    for (var i = out.length - 1; i > 0; i--) { var j = rnd(i + 1), t = out[i]; out[i] = out[j]; out[j] = t; }   // shuffle
+    return out.join('');
+  }
+  function weakPin(p) {
+    if (/^(\d)\1+$/.test(p)) return true;
+    var up = true, down = true;
+    for (var i = 1; i < p.length; i++) { var d = +p[i] - +p[i - 1]; if (d !== 1) up = false; if (d !== -1) down = false; }
+    return up || down;
+  }
+  function genPin(len) {
+    var p;
+    do { p = ''; for (var i = 0; i < len; i++) p += rnd(10); } while (weakPin(p));
+    return p;
+  }
+  function strengthText(v, type) {
+    if (!v) return '';
+    if (type === 'BANK') return /^\d+$/.test(v) && !weakPin(v) && v.length >= 4 ? '✓ Looks good' : 'Easy to guess';
+    var pool = (/[a-z]/.test(v) ? 26 : 0) + (/[A-Z]/.test(v) ? 26 : 0) + (/\d/.test(v) ? 10 : 0) + (/[^A-Za-z0-9]/.test(v) ? 20 : 0);
+    var bits = v.length * Math.log(pool || 1) / Math.LN2;
+    return bits < 50 ? 'Weak' : bits < 80 ? 'Good' : 'Strong';
+  }
+  function genPanelHTML(type) {
+    if (type === 'BANK') {
+      return '<div class="gen"><small class="muted">PIN length</small><div class="chips">' + [4, 6, 8].map(function (n) {
+        return '<button class="chip' + (G.pinLen === n ? ' on' : '') + '" data-a="pinlen" data-l="' + n + '">' + n + ' digits</button>';
+      }).join('') + '</div><div class="genrow"><span id="strength" class="muted"></span><button class="btn" data-a="gen">🎲 Generate PIN</button></div></div>';
+    }
+    var len = G.len || 16;
+    return '<div class="gen"><small class="muted">Length: <b id="g_len_v">' + len + '</b></small>' +
+      '<input type="range" id="g_len" min="8" max="32" value="' + len + '"><div class="chips wrap">' +
+      [['upper', 'A-Z'], ['lower', 'a-z'], ['digits', '0-9'], ['symbols', '#$%']].map(function (o) {
+        return '<button class="chip' + (G[o[0]] ? ' on' : '') + '" data-a="gopt" data-o="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div><div class="genrow"><span id="strength" class="muted"></span><button class="btn" data-a="gen">🎲 Generate password</button></div></div>';
+  }
+  function showStrength() {
+    var el = document.getElementById('strength'), f = document.getElementById('f_secret'); if (!el || !f) return;
+    el.textContent = strengthText(f.value, overlay.dataset.type);
+  }
   function find(id) { return S.entries.filter(function (e) { return e.id === id; })[0]; }
 
   /* ---------- screens ---------- */
@@ -178,11 +229,12 @@
       '<div id="webOnly" class="' + (t === 'WEB' ? '' : 'hidden') + '">' +
       '<input class="in" id="f_link" placeholder="Portal link" value="' + esc(e && e.link) + '" autocapitalize="none">' +
       '<input class="in" id="f_user" placeholder="Username" value="' + esc(e && e.username) + '" autocapitalize="none"></div>' +
-      '<input class="in" id="f_secret" type="password" placeholder="' + (t === 'WEB' ? 'Password' : 'Login PIN') + '" value="' + esc(e && e.secret) + '"' +
-      (t === 'BANK' ? ' inputmode="numeric"' : '') + '>' +
+      '<div class="pwrow"><input class="in" id="f_secret" type="password" placeholder="' + (t === 'WEB' ? 'Password' : 'Login PIN') + '" value="' + esc(e && e.secret) + '"' +
+      (t === 'BANK' ? ' inputmode="numeric"' : '') + '><button class="icon" data-a="toggleSecret" title="Show">👁</button></div>' +
+      '<div id="genBox">' + genPanelHTML(t) + '</div>' +
       '<div class="actions">' + (e ? '<button class="btn danger" data-a="del" data-id="' + esc(e.id) + '">Delete</button>' : '') +
       '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button></div>');
-    overlay.dataset.type = t;
+    overlay.dataset.type = t; showStrength();
   }
   function noteSheet(n) {
     sheet('<h2>' + (n ? 'Edit note' : 'New note') + '</h2><input class="in" id="n_title" placeholder="Title" value="' + esc(n && n.title) + '">' +
@@ -272,6 +324,21 @@
       S.dates = S.dates.filter(function (d) { return d.id !== t.dataset.id; });
       N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList();
     },
+    toggleSecret: function () { var f = document.getElementById('f_secret'); f.type = f.type === 'password' ? 'text' : 'password'; },
+    gopt: function (t) {
+      var o = t.dataset.o, on = Object.keys(CLS).filter(function (k) { return G[k]; });
+      if (G[o] && on.length === 1) return toast('Keep at least one character type');
+      G[o] = !G[o]; t.classList.toggle('on', G[o]);
+    },
+    pinlen: function (t) {
+      G.pinLen = parseInt(t.dataset.l, 10);
+      overlay.querySelectorAll('[data-a=pinlen]').forEach(function (c) { c.classList.toggle('on', c === t); });
+    },
+    gen: function () {
+      var type = overlay.dataset.type, f = document.getElementById('f_secret');
+      f.value = type === 'BANK' ? genPin(G.pinLen) : genPassword(parseInt(val('g_len'), 10) || 16);
+      f.type = 'text'; showStrength();   // show it so you can see what was generated
+    },
     scanQr: function () { N.scanQr(); },
     scanDoc: function () { N.scanDocument(); },
     qrCopy: function () { N.copy('Scanned code', S.qr, false); },
@@ -304,6 +371,7 @@
       document.getElementById('f_name').placeholder = type === 'WEB' ? 'Website / app name' : 'Banking name';
       var s = document.getElementById('f_secret'); s.placeholder = type === 'WEB' ? 'Password' : 'Login PIN';
       s.inputMode = type === 'BANK' ? 'numeric' : 'text';
+      document.getElementById('genBox').innerHTML = genPanelHTML(type); showStrength();
       var save = overlay.querySelector('[data-a=save]'); if (save) save.dataset.t = type;
     },
     save: function (t) {
@@ -345,6 +413,8 @@
   });
   document.addEventListener('input', function (ev) {
     if (ev.target.id === 'q') { S.q = ev.target.value; renderList(); }
+    if (ev.target.id === 'g_len') { G.len = parseInt(ev.target.value, 10); document.getElementById('g_len_v').textContent = ev.target.value; }
+    if (ev.target.id === 'f_secret') showStrength();
   });
 
   /* ---------- native -> web ---------- */
