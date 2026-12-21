@@ -25,21 +25,21 @@ object Backup {
         return SecretKeySpec(k, "AES")
     }
 
-    fun encrypt(entries: List<Entry>, password: String): ByteArray {
+    fun encrypt(payload: String, password: String): ByteArray {
         val rnd = SecureRandom()
         val salt = ByteArray(16).also(rnd::nextBytes)
         val iv = ByteArray(12).also(rnd::nextBytes)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key(password, salt), GCMParameterSpec(128, iv))
-        return MAGIC + salt + iv + c.doFinal(Vault.toJson(entries).toByteArray())
+        return MAGIC + salt + iv + c.doFinal(payload.toByteArray())
     }
 
     /** Throws if the file is not a Tools backup or the password is wrong. */
-    fun decrypt(data: ByteArray, password: String): List<Entry> {
+    fun decrypt(data: ByteArray, password: String): String {
         require(data.size > 32 && data.copyOfRange(0, 4).contentEquals(MAGIC)) { "Not a Tools backup file" }
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(password, data.copyOfRange(4, 20)), GCMParameterSpec(128, data.copyOfRange(20, 32)))
-        return Vault.fromJson(String(c.doFinal(data, 32, data.size - 32)))
+        return String(c.doFinal(data, 32, data.size - 32))
     }
 
     fun folderName(ctx: Context, tree: Uri): String? = DocumentFile.fromTreeUri(ctx, tree)?.name

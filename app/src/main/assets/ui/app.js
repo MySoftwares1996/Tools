@@ -1,0 +1,383 @@
+(function () {
+  'use strict';
+  var N = window.Native;
+  var root = document.getElementById('app');
+  var overlay = document.getElementById('overlay');
+  var toastEl = document.getElementById('toast');
+
+  var S = { screen: 'lock', tab: 'vault', notes: [], dates: [], qr: null, entries: [], filter: 'all', q: '', info: {}, banner: null, checked: false };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function toast(msg) {
+    toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.classList.remove('on'); }, 2600);
+  }
+  function loadAll() { loadEntries(); loadNotes(); loadDates(); }
+  function loadEntries() { try { S.entries = JSON.parse(N.list()); } catch (e) { S.entries = []; } }
+  function refreshInfo() { try { S.info = JSON.parse(N.state()); } catch (e) { S.info = {}; } }
+  function loadNotes() { try { S.notes = JSON.parse(N.notes()); } catch (e) { S.notes = []; } }
+  function loadDates() { try { S.dates = JSON.parse(N.dates()); } catch (e) { S.dates = []; } }
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function uid() { return window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(); }
+  function nextOcc(d) {
+    var t = new Date(); t.setHours(0, 0, 0, 0);
+    function mk(y) { return new Date(y, d.month - 1, Math.min(d.day, new Date(y, d.month, 0).getDate())); }
+    var o = mk(t.getFullYear()); if (o < t) o = mk(t.getFullYear() + 1);
+    return { date: o, days: Math.round((o - t) / 864e5) };
+  }
+  function find(id) { return S.entries.filter(function (e) { return e.id === id; })[0]; }
+
+  /* ---------- screens ---------- */
+  function go(screen) {
+    S.screen = screen; closeOverlay();
+    var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML }[screen]();
+    root.innerHTML = '<div class="screen">' + html + '</div>';
+    window.scrollTo(0, 0);
+    if (screen === 'vault') {
+      renderList();
+      if (!S.checked) { S.checked = true; N.checkUpdates(false); }
+    }
+  }
+
+  function lockHTML() {
+    return '<div class="lock"><div class="disc">🔒</div><h1>Tools</h1><p class="muted">Your vault is locked</p>' +
+      '<button class="btn" data-a="unlock">Unlock</button></div>';
+  }
+  function bigCard(emoji, title, text, action) {
+    return '<div class="card big" data-a="' + action + '"><h3>' + emoji + '&nbsp; ' + title + '</h3><p>' + text + '</p></div>';
+  }
+  function welcomeHTML() {
+    return '<div style="height:40px"></div><h1 style="font-size:42px">Welcome 👋</h1>' +
+      '<p class="muted" style="font-size:20px;line-height:1.5;margin:20px 0 32px">Your passwords and PINs, encrypted on this phone. How would you like to begin?</p>' +
+      bigCard('✨', 'Start fresh', 'New vault: add your website logins and banking PINs.', 'startFresh') +
+      bigCard('♻️', 'Restore from backup', 'Pick your backup file (e.g. tools-backup.tlb on Google Drive) and enter its backup password. Every saved login and PIN comes back.', 'restorePick') +
+      '<p class="muted" style="margin-top:20px">Backups are encrypted with the password you set when you made them.</p>';
+  }
+  function vaultHTML() {
+    var titles = { vault: 'Tools', notes: 'Notes', dates: 'Dates', scan: 'Scan' };
+    var searchable = S.tab === 'vault' || S.tab === 'notes';
+    var navs = [['vault', '🔐', 'Vault'], ['notes', '📝', 'Notes'], ['dates', '🎂', 'Dates'], ['scan', '📷', 'Scan']];
+    return '<div class="top"><div class="grow"><h1>' + titles[S.tab] + '</h1><div class="muted" id="count"></div></div>' +
+      '<button class="circle" data-a="menu">•••</button></div><div id="bannerBox"></div>' +
+      (searchable ? '<input class="search" id="q" placeholder="Search" autocomplete="off" value="' + esc(S.q) + '">' : '') +
+      (S.tab === 'vault' ? '<div class="chips" id="chips"></div>' : '') + '<div id="list"></div>' +
+      (S.tab !== 'scan' ? '<button class="fab" data-a="add">＋ Add</button>' : '') +
+      '<nav class="nav">' + navs.map(function (n) {
+        return '<button class="' + (S.tab === n[0] ? 'on' : '') + '" data-a="tab" data-t="' + n[0] + '"><span>' + n[1] + '</span>' + n[2] + '</button>';
+      }).join('') + '</nav>';
+  }
+  function backupHTML() {
+    var i = S.info, last = i.lastBackup ? '\nLast backup: ' + new Date(i.lastBackup).toLocaleString() : '';
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+      '<h1 style="font-size:34px;margin-top:16px">Backup &amp; restore</h1>' +
+      '<p class="muted" style="font-size:18px;margin:10px 0 24px">' + S.entries.length + ' saved item' + (S.entries.length === 1 ? '' : 's') + '</p>' +
+      bigCard('📁', 'Backup folder', (i.folderName ? 'Saving to: ' + esc(i.folderName) : 'No folder chosen yet.') +
+        '\nTap to choose. In the picker open the ☰ menu, select Google Drive, then pick or create a folder.', 'chooseFolder') +
+      bigCard('☁️', 'Back up now', (i.folderName ? 'Saves an encrypted tools-backup.tlb into that folder.' : 'Choose a folder first.') + esc(last), 'backupNow') +
+      bigCard('♻️', 'Restore from backup', 'Pick a backup file. Items are merged into your vault; nothing is deleted.', 'restorePick');
+  }
+
+  /* ---------- vault list ---------- */
+  function renderList() {
+    ({ vault: renderVault, notes: renderNotes, dates: renderDates, scan: renderScan })[S.tab]();
+  }
+  function renderVault() {
+    var q = S.q.toLowerCase();
+    var shown = S.entries.filter(function (e) {
+      return (S.filter === 'all' || e.type === S.filter) &&
+        (!q || e.name.toLowerCase().indexOf(q) >= 0 || (e.username || '').toLowerCase().indexOf(q) >= 0);
+    }).sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+    document.getElementById('count').textContent = S.entries.length + ' saved';
+    document.getElementById('chips').innerHTML = [['all', 'All'], ['WEB', 'Websites'], ['BANK', 'Banking']].map(function (c) {
+      return '<button class="chip' + (S.filter === c[0] ? ' on' : '') + '" data-a="filter" data-f="' + c[0] + '">' + c[1] + '</button>';
+    }).join('');
+    document.getElementById('list').innerHTML = shown.length ? shown.map(cardHTML).join('') :
+      '<div class="empty"><div class="big-emoji">🔐</div><p style="font-size:20px;margin:12px 0 4px">Nothing here yet</p><p class="muted" style="margin:0">Tap Add to save a login or PIN</p></div>';
+  }
+  function empty(emoji, t1, t2) {
+    return '<div class="empty"><div class="big-emoji">' + emoji + '</div><p style="font-size:20px;margin:12px 0 4px">' + t1 + '</p><p class="muted" style="margin:0">' + t2 + '</p></div>';
+  }
+  function renderNotes() {
+    var q = S.q.toLowerCase();
+    var shown = S.notes.filter(function (n) { return !q || (n.title + ' ' + n.body).toLowerCase().indexOf(q) >= 0; })
+      .sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
+    document.getElementById('count').textContent = S.notes.length + ' note' + (S.notes.length === 1 ? '' : 's');
+    document.getElementById('list').innerHTML = shown.length ? shown.map(function (n) {
+      return '<div class="card note" data-a="editNote" data-id="' + esc(n.id) + '"><div class="name">' + esc(n.title || 'Untitled') + '</div>' +
+        '<div class="sub clamp">' + esc((n.body || '').slice(0, 160)) + '</div>' +
+        '<div class="sub" style="margin-top:8px;font-size:12px">' + new Date(n.updated || Date.now()).toLocaleDateString() + '</div></div>';
+    }).join('') : empty('📝', 'No notes yet', 'Tap Add to write one. Notes are encrypted.');
+  }
+  function renderDates() {
+    var items = S.dates.map(function (d) { var o = nextOcc(d); return { d: d, o: o }; })
+      .sort(function (a, b) { return a.o.days - b.o.days; });
+    document.getElementById('count').textContent = S.dates.length + ' saved';
+    document.getElementById('list').innerHTML = items.length ? items.map(function (x) {
+      var d = x.d, days = x.o.days, bd = d.kind === 'birthday';
+      var when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : 'In ' + days + ' days';
+      var age = bd && d.year ? ' · turns ' + (x.o.date.getFullYear() - d.year) : '';
+      return '<div class="card entry" data-a="editDate" data-id="' + esc(d.id) + '" style="cursor:pointer"><div class="head">' +
+        '<div class="avatar">' + (bd ? '🎂' : '⭐') + '</div><div class="grow"><div class="name">' + esc(d.title) + '</div>' +
+        '<div class="sub">' + d.day + ' ' + MONTHS[d.month - 1] + age + '</div></div>' +
+        '<div class="pill' + (days <= 1 ? ' hot' : '') + '">' + when + '</div></div></div>';
+    }).join('') : empty('🎂', 'No dates yet', 'Add birthdays and important dates to get reminders.');
+  }
+  function renderScan() {
+    var scans = []; try { scans = JSON.parse(N.listScans()); } catch (e) {}
+    document.getElementById('count').textContent = scans.length + ' saved scan' + (scans.length === 1 ? '' : 's');
+    var qr = '';
+    if (S.qr != null) {
+      var isUrl = /^https?:\/\//i.test(S.qr);
+      qr = '<div class="card"><small class="muted">Scanned code</small><div class="qrval">' + esc(S.qr) + '</div><div class="actions" style="justify-content:flex-start">' +
+        '<button class="btn" data-a="qrCopy">Copy</button>' + (isUrl ? '<button class="btn ghost" data-a="qrOpen">Open</button>' : '') +
+        '<button class="btn danger" data-a="qrClear">Clear</button></div></div>';
+    }
+    document.getElementById('list').innerHTML =
+      bigCard('🔳', 'QR / barcode', 'Scan a code with the camera.', 'scanQr') +
+      bigCard('📄', 'Scan document', 'Scan paper into a PDF with automatic edge detection.', 'scanDoc') + qr +
+      (scans.length ? '<h3 style="font-weight:500;margin:22px 4px 10px">Saved scans</h3>' + scans.map(function (f) {
+        return '<div class="card entry"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(f.name) + '</div>' +
+          '<div class="sub">' + Math.max(1, Math.round(f.size / 1024)) + ' KB</div></div>' +
+          '<button class="icon" data-a="shareScan" data-n="' + esc(f.name) + '">⤴</button>' +
+          '<button class="icon" data-a="delScan" data-n="' + esc(f.name) + '">🗑</button></div></div>';
+      }).join('') : '');
+  }
+  function field(label, value, btns) {
+    return '<div class="field"><div class="v"><small>' + label + '</small><div class="val">' + value + '</div></div>' + btns + '</div>';
+  }
+  function cardHTML(e) {
+    var web = e.type === 'WEB', id = ' data-id="' + esc(e.id) + '"';
+    var f = '';
+    if (web && e.link) f += field('Portal', esc(e.link), '<button class="icon" data-a="open"' + id + '>↗</button>');
+    if (web) f += field('Username', esc(e.username), '<button class="icon" data-a="copyUser"' + id + '>⧉</button>');
+    f += field(web ? 'Password' : 'PIN', '••••••••', '<button class="icon" data-a="reveal"' + id + '>👁</button><button class="icon" data-a="copySecret"' + id + '>⧉</button>');
+    return '<div class="card entry" data-id="' + esc(e.id) + '"><div class="head" data-a="toggle"' + id + '>' +
+      '<div class="avatar">' + (web ? '🌐' : '🏦') + '</div><div class="grow"><div class="name">' + esc(e.name) + '</div>' +
+      '<div class="sub">' + (web ? esc(e.username || 'Website') : 'Login PIN') + '</div></div>' +
+      '<button class="icon" data-a="edit"' + id + '>✎</button></div>' +
+      '<div class="more"><div><div class="fields">' + f + '</div></div></div></div>';
+  }
+
+  /* ---------- sheets ---------- */
+  function closeOverlay() { overlay.innerHTML = ''; }
+  function sheet(html) {
+    overlay.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet">' + html + '</div></div>';
+  }
+  function entrySheet(e) {
+    var t = e ? e.type : 'WEB';
+    sheet('<h2>' + (e ? 'Edit' : 'Add new') + '</h2>' +
+      '<div class="seg"><button class="chip' + (t === 'WEB' ? ' on' : '') + '" data-a="type" data-t="WEB">Website</button>' +
+      '<button class="chip' + (t === 'BANK' ? ' on' : '') + '" data-a="type" data-t="BANK">Mobile banking</button></div>' +
+      '<input class="in" id="f_name" placeholder="' + (t === 'WEB' ? 'Website / app name' : 'Banking name') + '" value="' + esc(e && e.name) + '">' +
+      '<div id="webOnly" class="' + (t === 'WEB' ? '' : 'hidden') + '">' +
+      '<input class="in" id="f_link" placeholder="Portal link" value="' + esc(e && e.link) + '" autocapitalize="none">' +
+      '<input class="in" id="f_user" placeholder="Username" value="' + esc(e && e.username) + '" autocapitalize="none"></div>' +
+      '<input class="in" id="f_secret" type="password" placeholder="' + (t === 'WEB' ? 'Password' : 'Login PIN') + '" value="' + esc(e && e.secret) + '"' +
+      (t === 'BANK' ? ' inputmode="numeric"' : '') + '>' +
+      '<div class="actions">' + (e ? '<button class="btn danger" data-a="del" data-id="' + esc(e.id) + '">Delete</button>' : '') +
+      '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button></div>');
+    overlay.dataset.type = t;
+  }
+  function noteSheet(n) {
+    sheet('<h2>' + (n ? 'Edit note' : 'New note') + '</h2><input class="in" id="n_title" placeholder="Title" value="' + esc(n && n.title) + '">' +
+      '<textarea class="in" id="n_body" rows="10" placeholder="Write something…">' + esc(n && n.body) + '</textarea>' +
+      '<div class="actions">' + (n ? '<button class="btn danger" data-a="delNote" data-id="' + esc(n.id) + '">Delete</button>' : '') +
+      '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="saveNote" data-id="' + esc(n ? n.id : '') + '">Save</button></div>');
+  }
+  function dateSheet(d) {
+    var kind = d ? d.kind : 'birthday', rem = d ? d.remind : [0, 1];
+    var opts = [[0, 'On the day'], [1, '1 day before'], [3, '3 days before'], [7, '1 week before']];
+    sheet('<h2>' + (d ? 'Edit date' : 'Add date') + '</h2>' +
+      '<div class="seg"><button class="chip' + (kind === 'birthday' ? ' on' : '') + '" data-a="dkind" data-k="birthday">🎂 Birthday</button>' +
+      '<button class="chip' + (kind === 'important' ? ' on' : '') + '" data-a="dkind" data-k="important">⭐ Important date</button></div>' +
+      '<input class="in" id="d_title" placeholder="Name or occasion" value="' + esc(d && d.title) + '">' +
+      '<div style="display:flex;gap:8px"><input class="in" id="d_day" type="number" inputmode="numeric" min="1" max="31" placeholder="Day" value="' + esc(d && d.day) + '">' +
+      '<select class="in" id="d_month">' + MONTHS.map(function (m, i) { return '<option value="' + (i + 1) + '"' + (d && d.month === i + 1 ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>' +
+      '<input class="in" id="d_year" type="number" inputmode="numeric" placeholder="Year (optional)" value="' + esc(d && d.year) + '"></div>' +
+      '<small class="muted">Remind me</small><div class="chips wrap" id="d_rem">' + opts.map(function (o) {
+        return '<button class="chip' + (rem.indexOf(o[0]) >= 0 ? ' on' : '') + '" data-a="remToggle" data-r="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div><div class="actions">' + (d ? '<button class="btn danger" data-a="delDate" data-id="' + esc(d.id) + '">Delete</button>' : '') +
+      '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="saveDate" data-id="' + esc(d ? d.id : '') + '" data-k="' + kind + '">Save</button></div>');
+    overlay.dataset.kind = kind;
+  }
+  function pwSheet(confirm, action) {
+    sheet('<h2>' + (confirm ? 'Set backup password' : 'Backup password') + '</h2>' +
+      (confirm ? '<p class="muted">You need this password to restore. If you forget it, the backup cannot be opened.</p>' : '') +
+      '<input class="in" id="pw1" type="password" placeholder="Password (min 6)">' +
+      (confirm ? '<input class="in" id="pw2" type="password" placeholder="Repeat password">' : '') +
+      '<div class="actions"><button class="btn ghost" data-a="close">Cancel</button>' +
+      '<button class="btn" data-a="pwOk" data-do="' + action + '" data-confirm="' + (confirm ? 1 : 0) + '">OK</button></div>');
+  }
+  function menuToggle() {
+    var m = document.getElementById('menuBox');
+    if (m) { m.remove(); return; }
+    var d = document.createElement('div'); d.id = 'menuBox'; d.className = 'menu';
+    d.innerHTML = '<button data-a="goBackup">Backup &amp; restore</button>' +
+      '<button data-a="checkUpd">Check for updates (v' + esc(S.info.versionName) + ' · ui ' + esc(S.info.uiVersion) + ')</button>';
+    document.body.appendChild(d);
+  }
+  function banner(text, label, action) {
+    var b = document.getElementById('bannerBox'); if (!b) return;
+    b.innerHTML = '<div class="banner"><span>' + text + '</span><button class="btn" data-a="' + action + '">' + label + '</button></div>';
+  }
+
+  /* ---------- actions ---------- */
+  var A = {
+    unlock: function () { N.unlock(); },
+    startFresh: function () { N.finishOnboarding(); refreshInfo(); S.tab = 'vault'; go('vault'); },
+    restorePick: function () { N.pickRestoreFile(); },
+    toggle: function (t) {
+      var c = t.closest('.entry'); c.classList.toggle('open');
+      if (!c.classList.contains('open')) resetReveal(c);
+    },
+    edit: function (t) { entrySheet(find(t.dataset.id)); },
+    add: function () { if (S.tab === 'notes') noteSheet(null); else if (S.tab === 'dates') { dateSheet(null); N.requestNotifications(); } else entrySheet(null); },
+    tab: function (t) { S.tab = t.dataset.t; S.q = ''; go('vault'); if (S.tab === 'dates' && !N.notificationsOn()) N.requestNotifications(); },
+    editNote: function (t) { noteSheet(S.notes.filter(function (n) { return n.id === t.dataset.id; })[0]); },
+    saveNote: function (t) {
+      var title = val('n_title').trim(), body = val('n_body');
+      if (!title && !body.trim()) return toast('Write something first');
+      var id = t.dataset.id || uid(), n = { id: id, title: title, body: body, updated: Date.now() };
+      var i = S.notes.findIndex(function (x) { return x.id === id; }); if (i >= 0) S.notes[i] = n; else S.notes.push(n);
+      N.saveNotes(JSON.stringify(S.notes)); closeOverlay(); renderList();
+    },
+    delNote: function (t) {
+      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Tap again to delete'; return; }
+      S.notes = S.notes.filter(function (n) { return n.id !== t.dataset.id; });
+      N.saveNotes(JSON.stringify(S.notes)); closeOverlay(); renderList();
+    },
+    editDate: function (t) { dateSheet(S.dates.filter(function (d) { return d.id === t.dataset.id; })[0]); },
+    dkind: function (t) {
+      overlay.dataset.kind = t.dataset.k; overlay.querySelectorAll('.seg .chip').forEach(function (c) { c.classList.toggle('on', c === t); });
+      overlay.querySelector('[data-a=saveDate]').dataset.k = t.dataset.k;
+    },
+    remToggle: function (t) { t.classList.toggle('on'); },
+    saveDate: function (t) {
+      var title = val('d_title').trim(), day = parseInt(val('d_day'), 10), month = parseInt(val('d_month'), 10), yr = parseInt(val('d_year'), 10);
+      if (!title) return toast('Enter a name');
+      if (!(day >= 1 && day <= 31) || day > new Date(2024, month, 0).getDate()) return toast('Enter a valid day');
+      var remind = [].map.call(overlay.querySelectorAll('#d_rem .chip.on'), function (c) { return parseInt(c.dataset.r, 10); });
+      var id = t.dataset.id || uid(), d = { id: id, kind: t.dataset.k, title: title, day: day, month: month, year: yr > 0 ? yr : null, remind: remind };
+      var i = S.dates.findIndex(function (x) { return x.id === id; }); if (i >= 0) S.dates[i] = d; else S.dates.push(d);
+      N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList();
+    },
+    delDate: function (t) {
+      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Tap again to delete'; return; }
+      S.dates = S.dates.filter(function (d) { return d.id !== t.dataset.id; });
+      N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList();
+    },
+    scanQr: function () { N.scanQr(); },
+    scanDoc: function () { N.scanDocument(); },
+    qrCopy: function () { N.copy('Scanned code', S.qr, false); },
+    qrOpen: function () { N.openUrl(S.qr); },
+    qrClear: function () { S.qr = null; renderList(); },
+    shareScan: function (t) { N.shareScan(t.dataset.n); },
+    delScan: function (t) {
+      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Sure?'; return; }
+      N.deleteScan(t.dataset.n); renderList();
+    },
+    copyUser: function (t) { var e = find(t.dataset.id); N.copy('Username', e.username || '', false); },
+    copySecret: function (t) { var e = find(t.dataset.id); N.copy(e.type === 'WEB' ? 'Password' : 'PIN', e.secret, true); },
+    open: function (t) { N.openUrl(find(t.dataset.id).link); },
+    reveal: function (t) {
+      var e = find(t.dataset.id), val = t.closest('.field').querySelector('.val');
+      var shown = val.dataset.shown === '1';
+      val.textContent = shown ? '••••••••' : e.secret; val.dataset.shown = shown ? '0' : '1';
+    },
+    filter: function (t) { S.filter = t.dataset.f; renderList(); },
+    menu: menuToggle,
+    goBackup: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('backup'); },
+    checkUpd: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); N.checkUpdates(true); },
+    back: function () { refreshInfo(); go('vault'); },
+    chooseFolder: function () { N.chooseFolder(); },
+    backupNow: function () { if (!S.info.folderName) return toast('Choose a backup folder first'); pwSheet(true, 'backup'); },
+    type: function (t) {
+      var type = t.dataset.t; overlay.dataset.type = type;
+      overlay.querySelectorAll('.seg .chip').forEach(function (c) { c.classList.toggle('on', c === t); });
+      document.getElementById('webOnly').classList.toggle('hidden', type !== 'WEB');
+      document.getElementById('f_name').placeholder = type === 'WEB' ? 'Website / app name' : 'Banking name';
+      var s = document.getElementById('f_secret'); s.placeholder = type === 'WEB' ? 'Password' : 'Login PIN';
+      s.inputMode = type === 'BANK' ? 'numeric' : 'text';
+      var save = overlay.querySelector('[data-a=save]'); if (save) save.dataset.t = type;
+    },
+    save: function (t) {
+      var type = t.dataset.t, name = val('f_name').trim(), secret = val('f_secret');
+      if (!name || !secret) return toast('Name and ' + (type === 'WEB' ? 'password' : 'PIN') + ' are required');
+      var e = {
+        id: t.dataset.id || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
+        type: type, name: name, secret: secret,
+        link: type === 'WEB' ? val('f_link').trim() : '', username: type === 'WEB' ? val('f_user').trim() : ''
+      };
+      N.upsert(JSON.stringify(e)); loadEntries(); closeOverlay(); renderList();
+    },
+    del: function (t) {
+      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Tap again to delete'; return; }
+      N.remove(t.dataset.id); loadEntries(); closeOverlay(); renderList();
+    },
+    close: closeOverlay,
+    scrim: function (t, ev) { if (ev.target === t) closeOverlay(); },
+    pwOk: function (t) {
+      var pw = val('pw1');
+      if (pw.length < 6) return toast('Password must be at least 6 characters');
+      if (t.dataset.confirm === '1' && pw !== val('pw2')) return toast('Passwords do not match');
+      closeOverlay(); toast(t.dataset.do === 'backup' ? 'Encrypting backup…' : 'Restoring…');
+      if (t.dataset.do === 'backup') N.backupNow(pw); else N.restore(pw);
+    },
+    installApk: function () { N.installApk(); },
+    reloadUi: function () { N.reload(); }
+  };
+  function val(id) { var el = document.getElementById(id); return el ? el.value : ''; }
+  function resetReveal(card) {
+    card.querySelectorAll('.val[data-shown="1"]').forEach(function (v) { v.textContent = '••••••••'; v.dataset.shown = '0'; });
+  }
+
+  document.addEventListener('click', function (ev) {
+    var m = document.getElementById('menuBox');
+    if (m && !ev.target.closest('.menu') && !ev.target.closest('[data-a=menu]')) m.remove();
+    var t = ev.target.closest('[data-a]');
+    if (t && A[t.dataset.a]) A[t.dataset.a](t, ev);
+  });
+  document.addEventListener('input', function (ev) {
+    if (ev.target.id === 'q') { S.q = ev.target.value; renderList(); }
+  });
+
+  /* ---------- native -> web ---------- */
+  window.onNative = function (event, payload) {
+    var d = {}; try { d = JSON.parse(payload || '{}'); } catch (e) {}
+    switch (event) {
+      case 'unlocked':
+        S.info = d; loadAll();
+        go(!d.onboarded && S.entries.length === 0 ? 'welcome' : 'vault'); break;
+      case 'locked': S.entries = []; S.notes = []; S.dates = []; S.qr = null; S.info = {}; S.checked = false; go('lock'); break;
+      case 'folder': S.info.folderName = d.name; if (S.screen === 'backup') go('backup'); break;
+      case 'backup': S.info.lastBackup = d.lastBackup || S.info.lastBackup; toast(d.message); if (S.screen === 'backup') go('backup'); break;
+      case 'restorePicked': pwSheet(false, 'restore'); break;
+      case 'restore':
+        toast(d.message);
+        if (d.ok) { refreshInfo(); loadAll(); go('vault'); }
+        break;
+      case 'apk': banner('New app version ' + esc(d.versionName) + ' is available', 'Install', 'installApk'); break;
+      case 'ui': banner('Interface updated to v' + esc(d.version), 'Reload', 'reloadUi'); break;
+      case 'toast': toast(d.message); break;
+      case 'qr': S.qr = d.value; S.tab = 'scan'; go('vault'); break;
+      case 'scans': toast(d.message); if (S.screen === 'vault' && S.tab === 'scan') renderList(); break;
+    }
+  };
+  window.Tools = {
+    back: function () {
+      if (overlay.innerHTML) { closeOverlay(); return true; }
+      var m = document.getElementById('menuBox'); if (m) { m.remove(); return true; }
+      if (S.screen === 'backup') { A.back(); return true; }
+      return false;
+    }
+  };
+
+  /* ---------- start ---------- */
+  refreshInfo();
+  if (S.info.unlocked) { loadAll(); go(!S.info.onboarded && S.entries.length === 0 ? 'welcome' : 'vault'); }
+  else go('lock');
+})();

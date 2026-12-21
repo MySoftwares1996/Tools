@@ -25,9 +25,9 @@ data class Entry(
     val secret: String,
 )
 
-/** Entries are stored as one AES-256-GCM encrypted file; the key lives in the Android Keystore. */
-class Vault(context: Context) {
-    private val file = File(context.filesDir, "vault.bin")
+/** Everything is stored as AES-256-GCM encrypted files; the key lives in the Android Keystore. */
+class Vault(context: Context, name: String = "vault.bin") {
+    private val file = File(context.filesDir, name)
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -43,21 +43,25 @@ class Vault(context: Context) {
         }.generateKey()
     }
 
-    fun load(): List<Entry> {
-        if (!file.exists()) return emptyList()
+    /** Decrypted text of this file, or null if nothing was saved yet. */
+    fun loadText(): String? {
+        if (!file.exists()) return null
         val raw = file.readBytes()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
-        return fromJson(String(cipher.doFinal(raw, 12, raw.size - 12)))
+        return String(cipher.doFinal(raw, 12, raw.size - 12))
     }
 
-    fun save(entries: List<Entry>) {
+    fun saveText(text: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val tmp = File(file.parentFile, "vault.tmp")
-        tmp.writeBytes(cipher.iv + cipher.doFinal(toJson(entries).toByteArray()))
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeBytes(cipher.iv + cipher.doFinal(text.toByteArray()))
         tmp.renameTo(file)
     }
+
+    fun load(): List<Entry> = loadText()?.let(::fromJson) ?: emptyList()
+    fun save(entries: List<Entry>) = saveText(toJson(entries))
 
     companion object {
         private const val ALIAS = "tools_vault_key"

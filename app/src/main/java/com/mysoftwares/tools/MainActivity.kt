@@ -1,6 +1,6 @@
 package com.mysoftwares.tools
 
-import android.app.Application
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,65 +9,62 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
+import androidx.activity.addCallback
+import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
-import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.activity.result.IntentSenderRequest
+import androidx.core.content.FileProvider
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-class VaultViewModel(app: Application) : AndroidViewModel(app) {
-    private val vault = Vault(app)
-    val entries = mutableStateListOf<Entry>()
-    fun load() { entries.clear(); entries.addAll(vault.load()) }
-    fun upsert(e: Entry) {
-        val i = entries.indexOfFirst { it.id == e.id }
-        if (i >= 0) entries[i] = e else entries.add(e)
-        vault.save(entries.toList())
-    }
-    fun delete(e: Entry) { entries.remove(e); vault.save(entries.toList()) }
-    fun clear() = entries.clear()
-}
-
+/**
+ * Native shell: encryption, unlock, clipboard, backup and updates are Kotlin.
+ * The screens are a local web page (assets/ui, or a newer downloaded copy) shown in a WebView
+ * that can only talk to the app through the [Bridge] below.
+ */
 class MainActivity : FragmentActivity() {
-    private val vm: VaultViewModel by viewModels()
-    private enum class Screen { WELCOME, VAULT, BACKUP }
-    private sealed interface PwAction { object Backup : PwAction; data class Restore(val uri: Uri) : PwAction }
-
+    private lateinit var web: WebView
+    private val vault by lazy { Vault(this) }
+    private val notesStore by lazy { Vault(this, "notes.bin") }
+    private val datesStore by lazy { Vault(this, "dates.bin") }
+    private val scansDir by lazy { File(filesDir, "scans").apply { mkdirs() } }
     private val prefs by lazy { getSharedPreferences("tools_prefs", MODE_PRIVATE) }
-    private var screen by mutableStateOf(Screen.VAULT)
-    private var treeUri by mutableStateOf<Uri?>(null)
-    private var folderName by mutableStateOf<String?>(null)
-    private var lastBackup by mutableStateOf(0L)
-    private var pwAction by mutableStateOf<PwAction?>(null)
-    private var unlocked by mutableStateOf(false)
+
+    private val entries = mutableListOf<Entry>()
+    @Volatile private var unlocked = false
+    private var lockedAt = 0L
+    private var treeUri: Uri? = null
+    private var folderName: String? = null
+    private var restoreUri: Uri? = null
+    private var pendingApk: UpdateInfo? = null
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -75,48 +72,84 @@ class MainActivity : FragmentActivity() {
                 uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             prefs.edit().putString("tree", uri.toString()).apply()
             treeUri = uri; folderName = Backup.folderName(this, uri)
+            emit("folder", JSONObject().put("name", folderName ?: ""))
         }
     }
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) pwAction = PwAction.Restore(uri)
+        if (uri != null) { restoreUri = uri; emit("restorePicked", JSONObject()) }
     }
-    private var lockedAt = 0L
 
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        emit("toast", JSONObject().put("message", if (ok) "Reminders on" else "Notifications are off, so reminders can't show"))
+    }
+    private val docScan = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        if (res.resultCode != RESULT_OK) return@registerForActivityResult
+        val uri = GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pdf?.uri ?: return@registerForActivityResult
+        lifecycleScope.launch {
+            try {
+                val name = "scan-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".pdf"
+                withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)!!.use { i -> File(scansDir, name).outputStream().use { i.copyTo(it) } }
+                }
+                emit("scans", JSONObject().put("message", "Saved $name"))
+            } catch (e: Exception) { toast("Could not save scan: ${e.message}") }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        prefs.getString("tree", null)?.let { treeUri = Uri.parse(it); folderName = Backup.folderName(this, treeUri!!) }
-        lastBackup = prefs.getLong("last_backup", 0)
-        setContent {
-            SoftTheme {
-                if (!unlocked) LockScreen(::authenticate) else Crossfade(screen, animationSpec = tween(350), label = "screen") { current -> when (current) {
-                    Screen.WELCOME -> WelcomeScreen(
-                        onStartFresh = { finishOnboarding() },
-                        onRestore = { pickFile.launch(arrayOf("*/*")) })
-                    Screen.BACKUP -> BackupScreen(
-                        folderName, lastBackup, vm.entries.size,
-                        onChooseFolder = { pickFolder.launch(treeUri) },
-                        onBackupNow = {
-                            if (treeUri == null) toast("Choose a backup folder first") else pwAction = PwAction.Backup
-                        },
-                        onRestore = { pickFile.launch(arrayOf("*/*")) },
-                        onBack = { screen = Screen.VAULT })
-                    Screen.VAULT -> VaultScreen(vm, ::checkUpdate, onBackup = { screen = Screen.BACKUP })
-                } }
-                if (unlocked) pwAction?.let { action ->
-                    PasswordDialog(confirm = action is PwAction.Backup, onCancel = { pwAction = null }, onOk = { pw ->
-                        pwAction = null; runBackupAction(action, pw)
-                    })
-                }
+        prefs.getString("tree", null)?.let { treeUri = Uri.parse(it); folderName = Backup.folderName(this, Uri.parse(it)) }
+        UiUpdater.dropStale(this)
+        Reminders.schedule(this)
+
+        val uiDir = UiUpdater.dir(this)
+        val loader = WebViewAssetLoader.Builder().addPathHandler("/ui/") { path -> serve(uiDir, path) }.build()
+        web = WebView(this).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            setBackgroundColor(0)
+            addJavascriptInterface(Bridge(), "Native")
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, r: WebResourceRequest) = loader.shouldInterceptRequest(r.url)
+                // The page never navigates anywhere else.
+                override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest) = true
+            }
+        }
+        setContentView(web)
+        web.loadUrl("https://appassets.androidplatform.net/ui/index.html")
+
+        onBackPressedDispatcher.addCallback(this) {
+            web.evaluateJavascript("window.Tools ? Tools.back() : false") { r ->
+                if (r != "true") { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             }
         }
     }
 
+    /** Downloaded screens win over the bundled ones, file by file. */
+    private fun serve(uiDir: File, path: String): WebResourceResponse? {
+        if (path.contains("..") || path.isEmpty()) return null
+        val mime = when (path.substringAfterLast('.')) {
+            "html" -> "text/html"; "js" -> "text/javascript"; "css" -> "text/css"
+            "json" -> "application/json"; "svg" -> "image/svg+xml"; "png" -> "image/png"; else -> "application/octet-stream"
+        }
+        val f = File(uiDir, path)
+        val stream = if (f.isFile && f.canonicalPath.startsWith(uiDir.canonicalPath)) f.inputStream()
+        else try { assets.open("ui/$path") } catch (e: Exception) { return null }
+        return WebResourceResponse(mime, "utf-8", stream)
+    }
 
     override fun onStart() {
         super.onStart()
         // Re-lock if the app was in the background for more than 30 seconds.
-        if (unlocked && System.currentTimeMillis() - lockedAt > 30_000) { unlocked = false; pwAction = null; vm.clear() }
+        if (unlocked && System.currentTimeMillis() - lockedAt > 30_000) {
+            unlocked = false; entries.clear(); emit("locked", JSONObject())
+        }
         if (!unlocked) authenticate()
     }
 
@@ -125,59 +158,209 @@ class MainActivity : FragmentActivity() {
     private fun authenticate() {
         val auth = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
         if (BiometricManager.from(this).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) {
-            // No screen lock on this phone: let the user in, but tell them to set one.
-            Toast.makeText(this, "Set a phone screen lock to protect your vault", Toast.LENGTH_LONG).show()
-            open(); return
+            toast("Set a phone screen lock to protect your vault"); open(); return
         }
-        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = open()
-            })
-        prompt.authenticate(
-            BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Tools")
-                .setAllowedAuthenticators(auth).build()
+        BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = open()
+        }).authenticate(
+            BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Tools").setAllowedAuthenticators(auth).build()
         )
     }
 
     private fun open() {
-        vm.load(); unlocked = true
-        if (!prefs.getBoolean("onboarded", false) && vm.entries.isEmpty()) screen = Screen.WELCOME
+        synchronized(entries) { entries.clear(); entries.addAll(vault.load()) }
+        unlocked = true
+        emit("unlocked", stateJson())
     }
 
-    private fun finishOnboarding() { prefs.edit().putBoolean("onboarded", true).apply(); screen = Screen.VAULT }
+    private fun stateJson() = JSONObject()
+        .put("unlocked", unlocked).put("versionName", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
+        .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
+        .put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
-    private fun runBackupAction(action: PwAction, pw: String) = lifecycleScope.launch {
-        try {
-            when (action) {
-                is PwAction.Backup -> {
-                    val bytes = withContext(Dispatchers.Default) { Backup.encrypt(vm.entries.toList(), pw) }
-                    withContext(Dispatchers.IO) { Backup.writeToFolder(this@MainActivity, treeUri!!, bytes) }
-                    lastBackup = System.currentTimeMillis()
-                    prefs.edit().putLong("last_backup", lastBackup).apply()
-                    toast("Backup saved to ${folderName ?: "folder"}")
-                }
-                is PwAction.Restore -> {
-                    val list = withContext(Dispatchers.IO) { Backup.decrypt(Backup.read(this@MainActivity, action.uri), pw) }
-                    list.forEach(vm::upsert)
-                    toast("Restored ${list.size} items")
-                    finishOnboarding()
-                }
+    private fun emit(event: String, payload: JSONObject) = runOnUiThread {
+        if (::web.isInitialized)
+            web.evaluateJavascript("window.onNative && onNative(${JSONObject.quote(event)}, ${JSONObject.quote(payload.toString())})", null)
+    }
+
+    private fun toast(m: String) = runOnUiThread { Toast.makeText(this, m, Toast.LENGTH_LONG).show() }
+
+    private fun mergeById(existing: String?, incoming: JSONArray): String {
+        val out = JSONArray(existing ?: "[]")
+        for (i in 0 until incoming.length()) {
+            val o = incoming.getJSONObject(i)
+            var at = -1
+            for (j in 0 until out.length()) if (out.getJSONObject(j).optString("id") == o.optString("id")) at = j
+            if (at >= 0) out.put(at, o) else out.put(o)
+        }
+        return out.toString()
+    }
+
+    private fun scanFile(name: String): File? =
+        if (Regex("^[A-Za-z0-9._-]+\\.pdf$").matches(name)) File(scansDir, name).takeIf { it.isFile } else null
+
+    private inner class Bridge {
+        @JavascriptInterface fun notes(): String = if (!unlocked) "[]" else notesStore.loadText() ?: "[]"
+        @JavascriptInterface fun saveNotes(json: String) { if (unlocked) notesStore.saveText(JSONArray(json).toString()) }
+        @JavascriptInterface fun dates(): String = if (!unlocked) "[]" else datesStore.loadText() ?: "[]"
+        @JavascriptInterface fun saveDates(json: String) { if (unlocked) datesStore.saveText(JSONArray(json).toString()) }
+
+        @JavascriptInterface fun notificationsOn(): Boolean = Reminders.canNotify(this@MainActivity)
+        @JavascriptInterface fun requestNotifications() {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= 33 && !Reminders.canNotify(this@MainActivity))
+                    notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
-        } catch (e: javax.crypto.AEADBadTagException) {
-            toast("Wrong password, or the file is damaged")
-        } catch (e: Exception) { toast("Failed: ${e.message}") }
-    }
+        }
 
-    private fun checkUpdate(manual: Boolean = true) = lifecycleScope.launch {
-        try {
-            val info = Updater.check()
-            if (info == null) { if (manual) toast("You're on the latest version") ; return@launch }
-            toast("Downloading ${info.versionName}…")
-            if (!Updater.downloadAndInstall(this@MainActivity, info))
-                toast("Allow installs from Tools, then tap Check for updates again")
-        } catch (e: Exception) { toast("Update check failed: ${e.message}") }
-    }
+        @JavascriptInterface fun scanQr() {
+            runOnUiThread {
+                GmsBarcodeScanning.getClient(this@MainActivity, GmsBarcodeScannerOptions.Builder().enableAutoZoom().build())
+                    .startScan()
+                    .addOnSuccessListener { emit("qr", JSONObject().put("value", it.rawValue ?: "")) }
+                    .addOnFailureListener { if (it.message?.contains("cancel", true) != true) toast("Scanner unavailable: ${it.message}") }
+            }
+        }
+        @JavascriptInterface fun scanDocument() {
+            runOnUiThread {
+                val o = GmsDocumentScannerOptions.Builder().setGalleryImportAllowed(true).setPageLimit(20)
+                    .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+                    .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL).build()
+                GmsDocumentScanning.getClient(o).getStartScanIntent(this@MainActivity)
+                    .addOnSuccessListener { docScan.launch(IntentSenderRequest.Builder(it).build()) }
+                    .addOnFailureListener { toast("Document scanner unavailable: ${it.message}") }
+            }
+        }
+        @JavascriptInterface fun listScans(): String {
+            val arr = JSONArray()
+            scansDir.listFiles { f -> f.name.endsWith(".pdf") }?.sortedByDescending { it.lastModified() }?.forEach {
+                arr.put(JSONObject().put("name", it.name).put("size", it.length()).put("time", it.lastModified()))
+            }
+            return arr.toString()
+        }
+        @JavascriptInterface fun shareScan(name: String) {
+            val f = scanFile(name) ?: return
+            runOnUiThread {
+                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
+                startActivity(Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Save or share"))
+            }
+        }
+        @JavascriptInterface fun deleteScan(name: String) { scanFile(name)?.delete() }
 
-    private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+        @JavascriptInterface fun state(): String = stateJson().toString()
+        @JavascriptInterface fun unlock() { runOnUiThread { authenticate() } }
+        @JavascriptInterface fun list(): String = if (!unlocked) "[]" else synchronized(entries) { Vault.toJson(entries) }
+
+        @JavascriptInterface fun upsert(json: String) {
+            if (!unlocked) return
+            val e = Vault.fromJson("[$json]").first()
+            synchronized(entries) {
+                val i = entries.indexOfFirst { it.id == e.id }
+                if (i >= 0) entries[i] = e else entries.add(e)
+                vault.save(entries.toList())
+            }
+        }
+        @JavascriptInterface fun remove(id: String) {
+            if (!unlocked) return
+            synchronized(entries) { entries.removeAll { it.id == id }; vault.save(entries.toList()) }
+        }
+        @JavascriptInterface fun finishOnboarding() { prefs.edit().putBoolean("onboarded", true).apply() }
+
+        @JavascriptInterface fun copy(label: String, value: String, sensitive: Boolean) {
+            if (!unlocked) return
+            runOnUiThread {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = ClipData.newPlainText(label, value)
+                if (sensitive && Build.VERSION.SDK_INT >= 33)
+                    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                cm.setPrimaryClip(clip)
+                Toast.makeText(this@MainActivity, "$label copied", Toast.LENGTH_SHORT).show()
+            }
+        }
+        @JavascriptInterface fun openUrl(link: String) {
+            val u = if ("://" in link) link else "https://$link"
+            if (!u.startsWith("http://") && !u.startsWith("https://")) return
+            runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } }
+        }
+
+        @JavascriptInterface fun chooseFolder() { runOnUiThread { pickFolder.launch(treeUri) } }
+        @JavascriptInterface fun pickRestoreFile() { runOnUiThread { pickFile.launch(arrayOf("*/*")) } }
+
+        @JavascriptInterface fun backupNow(password: String) {
+            lifecycleScope.launch {
+                val r = JSONObject()
+                try {
+                    check(unlocked) { "Vault is locked, unlock and try again" }
+                    val tree = treeUri ?: error("Choose a backup folder first")
+                    val payload = JSONObject()
+                        .put("entries", JSONArray(Vault.toJson(synchronized(entries) { entries.toList() })))
+                        .put("notes", JSONArray(notesStore.loadText() ?: "[]"))
+                        .put("dates", JSONArray(datesStore.loadText() ?: "[]")).toString()
+                    val bytes = withContext(Dispatchers.Default) { Backup.encrypt(payload, password) }
+                    withContext(Dispatchers.IO) { Backup.writeToFolder(this@MainActivity, tree, bytes) }
+                    val now = System.currentTimeMillis()
+                    prefs.edit().putLong("last_backup", now).apply()
+                    r.put("message", "Backup saved to ${folderName ?: "folder"}").put("lastBackup", now)
+                } catch (e: Exception) { r.put("message", "Backup failed: ${e.message}") }
+                emit("backup", r)
+            }
+        }
+
+        @JavascriptInterface fun restore(password: String) {
+            lifecycleScope.launch {
+                val r = JSONObject()
+                try {
+                    check(unlocked) { "Vault is locked, unlock and try again" }
+                    val uri = restoreUri ?: error("No file chosen")
+                    val text = withContext(Dispatchers.IO) { Backup.decrypt(Backup.read(this@MainActivity, uri), password) }
+                    // Older backups are just a list of logins; newer ones also hold notes and dates.
+                    val root = if (text.trimStart().startsWith("[")) JSONObject().put("entries", JSONArray(text)) else JSONObject(text)
+                    val list = Vault.fromJson(root.optJSONArray("entries")?.toString() ?: "[]")
+                    root.optJSONArray("notes")?.let { notesStore.saveText(mergeById(notesStore.loadText(), it)) }
+                    root.optJSONArray("dates")?.let { datesStore.saveText(mergeById(datesStore.loadText(), it)) }
+                    synchronized(entries) {
+                        list.forEach { e ->
+                            val i = entries.indexOfFirst { it.id == e.id }
+                            if (i >= 0) entries[i] = e else entries.add(e)
+                        }
+                        vault.save(entries.toList())
+                    }
+                    prefs.edit().putBoolean("onboarded", true).apply()
+                    r.put("ok", true).put("message", "Backup restored")
+                } catch (e: javax.crypto.AEADBadTagException) {
+                    r.put("ok", false).put("message", "Wrong password, or the file is damaged")
+                } catch (e: Exception) { r.put("ok", false).put("message", "Restore failed: ${e.message}") }
+                emit("restore", r)
+            }
+        }
+
+        /** Looks for a new APK and for new screens. Screens are downloaded straight away. */
+        @JavascriptInterface fun checkUpdates(manual: Boolean) {
+            lifecycleScope.launch {
+                try {
+                    val v = UiUpdater.check(this@MainActivity)
+                    if (v != null) emit("ui", JSONObject().put("version", v))
+                    else if (manual) emit("toast", JSONObject().put("message", "Interface is up to date"))
+                } catch (e: Exception) { if (manual) emit("toast", JSONObject().put("message", "Update check failed: ${e.message}")) }
+                try {
+                    val info = Updater.check()
+                    if (info != null) { pendingApk = info; emit("apk", JSONObject().put("versionName", info.versionName)) }
+                    else if (manual) emit("toast", JSONObject().put("message", "App is up to date (v${BuildConfig.VERSION_NAME})"))
+                } catch (_: Exception) { }
+            }
+        }
+        @JavascriptInterface fun installApk() {
+            val info = pendingApk ?: return
+            lifecycleScope.launch {
+                try {
+                    toast("Downloading ${info.versionName}…")
+                    if (!Updater.downloadAndInstall(this@MainActivity, info))
+                        toast("Allow installs from Tools, then tap Install again")
+                } catch (e: Exception) { toast("Update failed: ${e.message}") }
+            }
+        }
+        @JavascriptInterface fun reload() { runOnUiThread { web.reload() } }
+    }
 }
-
