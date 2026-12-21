@@ -48,28 +48,38 @@ class Vault(context: Context) {
         val raw = file.readBytes()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
-        val arr = JSONArray(String(cipher.doFinal(raw, 12, raw.size - 12)))
-        return (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
-            Entry(
-                o.getString("id"), EntryType.valueOf(o.getString("type")), o.getString("name"),
-                o.optString("link"), o.optString("username"), o.getString("secret"),
-            )
-        }
+        return fromJson(String(cipher.doFinal(raw, 12, raw.size - 12)))
     }
 
     fun save(entries: List<Entry>) {
-        val arr = JSONArray()
-        entries.forEach {
-            arr.put(JSONObject().put("id", it.id).put("type", it.type.name).put("name", it.name)
-                .put("link", it.link).put("username", it.username).put("secret", it.secret))
-        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val tmp = File(file.parentFile, "vault.tmp")
-        tmp.writeBytes(cipher.iv + cipher.doFinal(arr.toString().toByteArray()))
+        tmp.writeBytes(cipher.iv + cipher.doFinal(toJson(entries).toByteArray()))
         tmp.renameTo(file)
     }
 
-    private companion object { const val ALIAS = "tools_vault_key" }
+    companion object {
+        private const val ALIAS = "tools_vault_key"
+
+        fun toJson(entries: List<Entry>): String {
+            val arr = JSONArray()
+            entries.forEach {
+                arr.put(JSONObject().put("id", it.id).put("type", it.type.name).put("name", it.name)
+                    .put("link", it.link).put("username", it.username).put("secret", it.secret))
+            }
+            return arr.toString()
+        }
+
+        fun fromJson(json: String): List<Entry> {
+            val arr = JSONArray(json)
+            return (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                Entry(
+                    o.getString("id"), EntryType.valueOf(o.getString("type")), o.getString("name"),
+                    o.optString("link"), o.optString("username"), o.getString("secret"),
+                )
+            }
+        }
+    }
 }

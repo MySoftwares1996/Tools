@@ -12,6 +12,7 @@ import android.os.PersistableBundle
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -36,7 +37,9 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class VaultViewModel(app: Application) : AndroidViewModel(app) {
     private val vault = Vault(app)
@@ -53,15 +56,56 @@ class VaultViewModel(app: Application) : AndroidViewModel(app) {
 
 class MainActivity : FragmentActivity() {
     private val vm: VaultViewModel by viewModels()
+    private enum class Screen { WELCOME, VAULT, BACKUP }
+    private sealed interface PwAction { object Backup : PwAction; data class Restore(val uri: Uri) : PwAction }
+
+    private val prefs by lazy { getSharedPreferences("tools_prefs", MODE_PRIVATE) }
+    private var screen by mutableStateOf(Screen.VAULT)
+    private var treeUri by mutableStateOf<Uri?>(null)
+    private var folderName by mutableStateOf<String?>(null)
+    private var lastBackup by mutableStateOf(0L)
+    private var pwAction by mutableStateOf<PwAction?>(null)
     private var unlocked by mutableStateOf(false)
+
+    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            prefs.edit().putString("tree", uri.toString()).apply()
+            treeUri = uri; folderName = Backup.folderName(this, uri)
+        }
+    }
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pwAction = PwAction.Restore(uri)
+    }
     private var lockedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        prefs.getString("tree", null)?.let { treeUri = Uri.parse(it); folderName = Backup.folderName(this, treeUri!!) }
+        lastBackup = prefs.getLong("last_backup", 0)
         setContent {
             MaterialTheme(colorScheme = if (isSystemDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                if (unlocked) VaultScreen(vm, ::checkUpdate) else LockScreen(::authenticate)
+                if (!unlocked) LockScreen(::authenticate) else when (screen) {
+                    Screen.WELCOME -> WelcomeScreen(
+                        onStartFresh = { finishOnboarding() },
+                        onRestore = { pickFile.launch(arrayOf("*/*")) })
+                    Screen.BACKUP -> BackupScreen(
+                        folderName, lastBackup, vm.entries.size,
+                        onChooseFolder = { pickFolder.launch(treeUri) },
+                        onBackupNow = {
+                            if (treeUri == null) toast("Choose a backup folder first") else pwAction = PwAction.Backup
+                        },
+                        onRestore = { pickFile.launch(arrayOf("*/*")) },
+                        onBack = { screen = Screen.VAULT })
+                    Screen.VAULT -> VaultScreen(vm, ::checkUpdate, onBackup = { screen = Screen.BACKUP })
+                }
+                if (unlocked) pwAction?.let { action ->
+                    PasswordDialog(confirm = action is PwAction.Backup, onCancel = { pwAction = null }, onOk = { pw ->
+                        pwAction = null; runBackupAction(action, pw)
+                    })
+                }
             }
         }
     }
@@ -71,7 +115,7 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         // Re-lock if the app was in the background for more than 30 seconds.
-        if (unlocked && System.currentTimeMillis() - lockedAt > 30_000) { unlocked = false; vm.clear() }
+        if (unlocked && System.currentTimeMillis() - lockedAt > 30_000) { unlocked = false; pwAction = null; vm.clear() }
         if (!unlocked) authenticate()
     }
 
@@ -94,7 +138,34 @@ class MainActivity : FragmentActivity() {
         )
     }
 
-    private fun open() { vm.load(); unlocked = true }
+    private fun open() {
+        vm.load(); unlocked = true
+        if (!prefs.getBoolean("onboarded", false) && vm.entries.isEmpty()) screen = Screen.WELCOME
+    }
+
+    private fun finishOnboarding() { prefs.edit().putBoolean("onboarded", true).apply(); screen = Screen.VAULT }
+
+    private fun runBackupAction(action: PwAction, pw: String) = lifecycleScope.launch {
+        try {
+            when (action) {
+                is PwAction.Backup -> {
+                    val bytes = withContext(Dispatchers.Default) { Backup.encrypt(vm.entries.toList(), pw) }
+                    withContext(Dispatchers.IO) { Backup.writeToFolder(this@MainActivity, treeUri!!, bytes) }
+                    lastBackup = System.currentTimeMillis()
+                    prefs.edit().putLong("last_backup", lastBackup).apply()
+                    toast("Backup saved to ${folderName ?: "folder"}")
+                }
+                is PwAction.Restore -> {
+                    val list = withContext(Dispatchers.IO) { Backup.decrypt(Backup.read(this@MainActivity, action.uri), pw) }
+                    list.forEach(vm::upsert)
+                    toast("Restored ${list.size} items")
+                    finishOnboarding()
+                }
+            }
+        } catch (e: javax.crypto.AEADBadTagException) {
+            toast("Wrong password, or the file is damaged")
+        } catch (e: Exception) { toast("Failed: ${e.message}") }
+    }
 
     private fun checkUpdate(manual: Boolean = true) = lifecycleScope.launch {
         try {
@@ -122,7 +193,7 @@ fun LockScreen(onUnlock: () -> Unit) = Column(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VaultScreen(vm: VaultViewModel, onCheckUpdate: (Boolean) -> Unit) {
+fun VaultScreen(vm: VaultViewModel, onCheckUpdate: (Boolean) -> Unit, onBackup: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf<EntryType?>(null) }
     var editing by remember { mutableStateOf<Entry?>(null) }
@@ -141,6 +212,7 @@ fun VaultScreen(vm: VaultViewModel, onCheckUpdate: (Boolean) -> Unit) {
             TopAppBar(title = { Text("Tools") }, actions = {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                 DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text("Backup & restore") }, onClick = { menu = false; onBackup() })
                     DropdownMenuItem(
                         text = { Text("Check for updates (v${BuildConfig.VERSION_NAME})") },
                         onClick = { menu = false; onCheckUpdate(true) })
