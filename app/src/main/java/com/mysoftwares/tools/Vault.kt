@@ -64,6 +64,22 @@ class Vault(context: Context, name: String = "vault.bin") {
         Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
+    /** Encrypts raw bytes (photos) with the same Keystore key: iv + ciphertext. */
+    @Synchronized fun saveBytes(target: File, plain: ByteArray) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        tmp.writeBytes(cipher.iv + cipher.doFinal(plain))
+        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    @Synchronized fun loadBytes(source: File): ByteArray {
+        val raw = source.readBytes()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+        return cipher.doFinal(raw, 12, raw.size - 12)
+    }
+
     fun load(): List<Entry> = loadText()?.let(::fromJson) ?: emptyList()
     fun save(entries: List<Entry>) = saveText(toJson(entries))
 

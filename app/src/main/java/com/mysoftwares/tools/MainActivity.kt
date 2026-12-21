@@ -38,7 +38,14 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.util.Base64
+import androidx.exifinterface.media.ExifInterface
 import org.json.JSONArray
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -55,6 +62,17 @@ class MainActivity : FragmentActivity() {
     private val vault by lazy { Vault(this) }
     private val notesStore by lazy { Vault(this, "notes.bin") }
     private val datesStore by lazy { Vault(this, "dates.bin") }
+    private val cardsStore by lazy { Vault(this, "cards.bin") }
+    private val mediaDir by lazy { File(filesDir, "media").apply { mkdirs() } }
+    private var pendingSlot = ""
+    private var cameraFile: File? = null
+    private val galleryPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) importImage(uri, null)
+    }
+    private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = cameraFile
+        if (ok && f != null) importImage(Uri.fromFile(f), f) else f?.delete()
+    }
     private val scansDir by lazy { File(filesDir, "scans").apply { mkdirs() } }
     private val prefs by lazy { getSharedPreferences(Config.PREFS, MODE_PRIVATE) }
 
@@ -106,6 +124,7 @@ class MainActivity : FragmentActivity() {
         prefs.getString("tree", null)?.let { treeUri = Uri.parse(it); folderName = Backup.folderName(this, Uri.parse(it)) }
         UiUpdater.dropStale(this)
         Reminders.schedule(this)
+        File(cacheDir, "share").deleteRecursively(); File(cacheDir, "camera").deleteRecursively()   // no decrypted leftovers
 
         val uiDir = UiUpdater.dir(this)
         val loader = WebViewAssetLoader.Builder().addPathHandler("/ui/") { path -> serve(uiDir, path) }.build()
@@ -214,6 +233,50 @@ class MainActivity : FragmentActivity() {
         return out.toString()
     }
 
+    private val MEDIA_ID = Regex("^[a-f0-9-]{36}$")
+
+    /** Reads a photo, fixes its rotation, shrinks it, and returns JPEG bytes. */
+    private fun processImage(uri: Uri): ByteArray {
+        val max = Config.MAX_IMAGE_DIM
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0) { "Not an image" }
+        var s = 1
+        while (bounds.outWidth / (s * 2) >= max || bounds.outHeight / (s * 2) >= max) s *= 2
+        val bmp = contentResolver.openInputStream(uri)!!.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s })
+        } ?: error("Could not read the image")
+        val rotation = contentResolver.openInputStream(uri)!!.use {
+            when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f; ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f; else -> 0f
+            }
+        }
+        val scale = minOf(1f, max.toFloat() / maxOf(bmp.width, bmp.height))
+        val m = Matrix().apply { postRotate(rotation); postScale(scale, scale) }
+        val out = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+        fun jpeg(q: Int) = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray()
+        var b = jpeg(82)
+        if (b.size > Config.MAX_IMAGE_BYTES) b = jpeg(65)
+        return b
+    }
+
+    private fun importImage(uri: Uri, tmp: File?) {
+        val slot = pendingSlot
+        lifecycleScope.launch {
+            try {
+                val id = withContext(Dispatchers.IO) {
+                    val bytes = processImage(uri)
+                    UUID.randomUUID().toString().also { cardsStore.saveBytes(File(mediaDir, "$it.enc"), bytes) }
+                }
+                emit("image", JSONObject().put("slot", slot).put("id", id))
+            } catch (e: Exception) { toast("Could not add photo: ${e.message}") }
+            finally { tmp?.delete() }
+        }
+    }
+
+    private fun mediaFile(id: String): File? = if (MEDIA_ID.matches(id)) File(mediaDir, "$id.enc").takeIf { it.isFile } else null
+
     private fun scanFile(name: String): File? =
         if (Regex("^[A-Za-z0-9._-]+\\.pdf$").matches(name)) File(scansDir, name).takeIf { it.isFile } else null
 
@@ -223,6 +286,54 @@ class MainActivity : FragmentActivity() {
     }
 
     private inner class Bridge {
+        @JavascriptInterface fun cards(): String = if (!unlocked) "[]" else try { cardsStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
+        @JavascriptInterface fun saveCards(json: String) = safe { if (unlocked && !vaultBroken) cardsStore.saveText(JSONArray(json).toString()) }
+
+        /** source = "camera" or "gallery"; the result arrives as an "image" event for this slot. */
+        @JavascriptInterface fun pickImage(slot: String, source: String) {
+            if (!unlocked) return
+            pendingSlot = slot
+            runOnUiThread {
+                if (source == "camera") {
+                    val f = File(File(cacheDir, "camera").apply { mkdirs() }, "cap.jpg")
+                    cameraFile = f
+                    takePhoto.launch(FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f))
+                } else galleryPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        }
+        @JavascriptInterface fun getImage(id: String): String {
+            if (!unlocked) return ""
+            val f = mediaFile(id) ?: return ""
+            return try { "data:image/jpeg;base64," + Base64.encodeToString(cardsStore.loadBytes(f), Base64.NO_WRAP) } catch (e: Exception) { "" }
+        }
+        @JavascriptInterface fun deleteImage(id: String) { if (unlocked) mediaFile(id)?.delete() }
+        @JavascriptInterface fun shareImage(id: String) {
+            if (!unlocked) return
+            val f = mediaFile(id) ?: return
+            lifecycleScope.launch {
+                try {
+                    val out = withContext(Dispatchers.IO) {
+                        File(File(cacheDir, "share").apply { mkdirs() }, "photo-${System.currentTimeMillis()}.jpg").also { it.writeBytes(cardsStore.loadBytes(f)) }
+                    }
+                    startActivity(Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).setType("image/jpeg")
+                            .putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", out))
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share photo"))
+                    main.postDelayed({ out.delete() }, 10 * 60_000L)   // the decrypted copy does not stay around
+                } catch (e: Exception) { toast("Could not share: ${e.message}") }
+            }
+        }
+        /** Removes photos no card refers to (left by cancelled edits). Recent files are kept, they may still be in an open form. */
+        @JavascriptInterface fun cleanMedia() = safe {
+            if (!unlocked || vaultBroken) return@safe
+            val used = HashSet<String>()
+            val arr = JSONArray(cardsStore.loadText() ?: "[]")
+            for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); used.add(o.optString("front")); used.add(o.optString("back")) }
+            mediaDir.listFiles()?.forEach { f ->
+                if (f.name.removeSuffix(".enc") !in used && System.currentTimeMillis() - f.lastModified() > 10 * 60_000L) f.delete()
+            }
+        }
+
         @JavascriptInterface fun notes(): String = if (!unlocked) "[]" else try { notesStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
         @JavascriptInterface fun saveNotes(json: String) = safe { if (unlocked && !vaultBroken) notesStore.saveText(JSONArray(json).toString()) }
         @JavascriptInterface fun dates(): String = if (!unlocked) "[]" else try { datesStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
@@ -339,7 +450,13 @@ class MainActivity : FragmentActivity() {
                         val payload = JSONObject()
                             .put("entries", JSONArray(Vault.toJson(synchronized(entries) { entries.toList() })))
                             .put("notes", JSONArray(notesStore.loadText() ?: "[]"))
-                            .put("dates", JSONArray(datesStore.loadText() ?: "[]")).toString()
+                            .put("dates", JSONArray(datesStore.loadText() ?: "[]"))
+                            .put("cards", JSONArray(cardsStore.loadText() ?: "[]"))
+                            .put("media", JSONObject().also { m ->
+                                mediaDir.listFiles { f -> f.name.endsWith(".enc") }?.forEach { f ->
+                                    m.put(f.name.removeSuffix(".enc"), Base64.encodeToString(cardsStore.loadBytes(f), Base64.NO_WRAP))
+                                }
+                            }).toString()
                         Backup.encrypt(payload, password)
                     }
                     withContext(Dispatchers.IO) { Backup.writeToFolder(this@MainActivity, tree, bytes) }
@@ -365,6 +482,12 @@ class MainActivity : FragmentActivity() {
                         // Parse everything first, then write, so a bad file changes nothing.
                         val notes = root.optJSONArray("notes")?.let { mergeById(notesStore.loadText(), it) }
                         val dates = root.optJSONArray("dates")?.let { mergeById(datesStore.loadText(), it) }
+                        val cards = root.optJSONArray("cards")?.let { mergeById(cardsStore.loadText(), it) }
+                        root.optJSONObject("media")?.let { m ->
+                            m.keys().forEach { id ->
+                                if (MEDIA_ID.matches(id)) cardsStore.saveBytes(File(mediaDir, "$id.enc"), Base64.decode(m.getString(id), Base64.NO_WRAP))
+                            }
+                        }
                         synchronized(entries) {
                             list.forEach { e ->
                                 val i = entries.indexOfFirst { it.id == e.id }
@@ -372,7 +495,7 @@ class MainActivity : FragmentActivity() {
                             }
                             vault.save(entries.toList())
                         }
-                        notes?.let(notesStore::saveText); dates?.let(datesStore::saveText)
+                        notes?.let(notesStore::saveText); dates?.let(datesStore::saveText); cards?.let(cardsStore::saveText)
                     }
                     vaultBroken = false
                     prefs.edit().putBoolean("onboarded", true).apply()

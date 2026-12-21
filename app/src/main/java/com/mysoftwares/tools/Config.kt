@@ -8,8 +8,10 @@ object Config {
     const val REMINDER_HOUR = 9               // daily reminder check time (24h)
     const val PBKDF2_ITERATIONS = 210_000
     const val MIN_BACKUP_PASSWORD = 8
+    const val MAX_IMAGE_DIM = 1800            // photos are downscaled to this many pixels on the long side
+    const val MAX_IMAGE_BYTES = 1_500_000
     const val MAX_UI_FILE_BYTES = 2_000_000   // largest single file accepted from an OTA UI update
-    const val MAX_BACKUP_BYTES = 25_000_000
+    const val MAX_BACKUP_BYTES = 120_000_000   // backups now also hold ID photos
     val UI_FILE_TYPES = setOf("html", "js", "css", "json", "svg", "png")
 }
 
