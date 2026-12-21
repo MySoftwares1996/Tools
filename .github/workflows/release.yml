@@ -1,8 +1,6 @@
 name: Build & release APK
 on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+  workflow_dispatch:   # run manually from the Actions tab (or ask Claude to "release")
 permissions:
   contents: write
 jobs:
