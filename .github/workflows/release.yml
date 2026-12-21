@@ -1,0 +1,31 @@
+name: Build & release APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Build signed APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/tools.jks"
+          export KEYSTORE_FILE="$RUNNER_TEMP/tools.jks"
+          gradle :app:assembleRelease -PversionCode=${{ github.run_number }}
+      - name: Publish release (the app's over-the-air update source)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Tools.apk
+          gh release create "build-${{ github.run_number }}" Tools.apk \
+            --title "Tools 1.0.${{ github.run_number }}" --notes "Automatic build" --latest
