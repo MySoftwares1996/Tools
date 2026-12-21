@@ -18,6 +18,8 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -86,8 +88,8 @@ class MainActivity : FragmentActivity() {
         prefs.getString("tree", null)?.let { treeUri = Uri.parse(it); folderName = Backup.folderName(this, treeUri!!) }
         lastBackup = prefs.getLong("last_backup", 0)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                if (!unlocked) LockScreen(::authenticate) else when (screen) {
+            SoftTheme {
+                if (!unlocked) LockScreen(::authenticate) else Crossfade(screen, animationSpec = tween(350), label = "screen") { current -> when (current) {
                     Screen.WELCOME -> WelcomeScreen(
                         onStartFresh = { finishOnboarding() },
                         onRestore = { pickFile.launch(arrayOf("*/*")) })
@@ -100,7 +102,7 @@ class MainActivity : FragmentActivity() {
                         onRestore = { pickFile.launch(arrayOf("*/*")) },
                         onBack = { screen = Screen.VAULT })
                     Screen.VAULT -> VaultScreen(vm, ::checkUpdate, onBackup = { screen = Screen.BACKUP })
-                }
+                } }
                 if (unlocked) pwAction?.let { action ->
                     PasswordDialog(confirm = action is PwAction.Backup, onCancel = { pwAction = null }, onOk = { pw ->
                         pwAction = null; runBackupAction(action, pw)
@@ -110,7 +112,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    @Composable private fun isSystemDarkTheme() = androidx.compose.foundation.isSystemInDarkTheme()
 
     override fun onStart() {
         super.onStart()
@@ -180,161 +181,3 @@ class MainActivity : FragmentActivity() {
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
 }
 
-@Composable
-fun LockScreen(onUnlock: () -> Unit) = Column(
-    Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally
-) {
-    Icon(Icons.Default.Lock, null, Modifier.size(64.dp))
-    Spacer(Modifier.height(16.dp))
-    Text("Tools is locked", style = MaterialTheme.typography.titleLarge)
-    Spacer(Modifier.height(16.dp))
-    Button(onClick = onUnlock) { Text("Unlock") }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun VaultScreen(vm: VaultViewModel, onCheckUpdate: (Boolean) -> Unit, onBackup: () -> Unit) {
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf<EntryType?>(null) }
-    var editing by remember { mutableStateOf<Entry?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) { onCheckUpdate(false) } // silent check on open
-
-    val shown = vm.entries.filter {
-        (filter == null || it.type == filter) &&
-            (query.isBlank() || it.name.contains(query, true) || it.username.contains(query, true))
-    }.sortedBy { it.name.lowercase() }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Tools") }, actions = {
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("Backup & restore") }, onClick = { menu = false; onBackup() })
-                    DropdownMenuItem(
-                        text = { Text("Check for updates (v${BuildConfig.VERSION_NAME})") },
-                        onClick = { menu = false; onCheckUpdate(true) })
-                }
-            })
-        },
-        floatingActionButton = {
-            FloatingActionButton({ adding = true }) { Icon(Icons.Default.Add, "Add") }
-        },
-    ) { pad ->
-        Column(Modifier.padding(pad).padding(horizontal = 16.dp)) {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                placeholder = { Text("Search") }, singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, null) })
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(filter == null, { filter = null }, { Text("All") })
-                FilterChip(filter == EntryType.WEB, { filter = EntryType.WEB }, { Text("Websites") })
-                FilterChip(filter == EntryType.BANK, { filter = EntryType.BANK }, { Text("Mobile banking") })
-            }
-            if (shown.isEmpty()) Text("Nothing saved yet. Tap + to add.", Modifier.padding(24.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 88.dp)) {
-                items(shown, key = { it.id }) { EntryCard(it, onEdit = { e -> editing = e }) }
-            }
-        }
-    }
-
-    if (adding || editing != null) {
-        EntryDialog(editing, onDismiss = { adding = false; editing = null },
-            onSave = { vm.upsert(it); adding = false; editing = null },
-            onDelete = { editing?.let(vm::delete); editing = null })
-    }
-}
-
-@Composable
-fun EntryCard(e: Entry, onEdit: (Entry) -> Unit) {
-    val ctx = LocalContext.current
-    var show by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (e.type == EntryType.WEB) Icons.Default.Language else Icons.Default.AccountBalance, null)
-                Spacer(Modifier.width(8.dp))
-                Text(e.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                IconButton({ onEdit(e) }) { Icon(Icons.Default.Edit, "Edit") }
-            }
-            if (e.type == EntryType.WEB) {
-                if (e.link.isNotBlank()) Text(e.link, color = MaterialTheme.typography.bodyMedium.color,
-                    style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(e.username, Modifier.weight(1f))
-                    IconButton({ copy(ctx, "Username", e.username, false) }) { Icon(Icons.Default.ContentCopy, "Copy username") }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (show) e.secret else "•".repeat(e.secret.length.coerceIn(4, 12)), Modifier.weight(1f))
-                IconButton({ show = !show }) {
-                    Icon(if (show) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Show")
-                }
-                IconButton({ copy(ctx, if (e.type == EntryType.WEB) "Password" else "PIN", e.secret, true) }) {
-                    Icon(Icons.Default.ContentCopy, "Copy secret")
-                }
-                if (e.type == EntryType.WEB && e.link.isNotBlank())
-                    IconButton({
-                        val u = if ("://" in e.link) e.link else "https://${e.link}"
-                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
-                    }) { Icon(Icons.Default.OpenInBrowser, "Open") }
-            }
-        }
-    }
-}
-
-private fun copy(ctx: Context, label: String, value: String, sensitive: Boolean) {
-    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clip = ClipData.newPlainText(label, value)
-    if (sensitive && Build.VERSION.SDK_INT >= 33)
-        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-    cm.setPrimaryClip(clip)
-    Toast.makeText(ctx, "$label copied", Toast.LENGTH_SHORT).show()
-}
-
-@Composable
-fun EntryDialog(existing: Entry?, onDismiss: () -> Unit, onSave: (Entry) -> Unit, onDelete: () -> Unit) {
-    var type by remember { mutableStateOf(existing?.type ?: EntryType.WEB) }
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var link by remember { mutableStateOf(existing?.link ?: "") }
-    var user by remember { mutableStateOf(existing?.username ?: "") }
-    var secret by remember { mutableStateOf(existing?.secret ?: "") }
-    val web = type == EntryType.WEB
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Add" else "Edit") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(web, { type = EntryType.WEB }, { Text("Website / portal") })
-                    FilterChip(!web, { type = EntryType.BANK }, { Text("Mobile banking") })
-                }
-                OutlinedTextField(name, { name = it }, label = { Text(if (web) "Website / app name" else "Banking name") }, singleLine = true)
-                if (web) {
-                    OutlinedTextField(link, { link = it }, label = { Text("Portal link") }, singleLine = true)
-                    OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true)
-                    OutlinedTextField(secret, { secret = it }, label = { Text("Password") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation())
-                } else {
-                    OutlinedTextField(secret, { secret = it }, label = { Text("Login PIN") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation())
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank() && secret.isNotBlank(), onClick = {
-                onSave(Entry(existing?.id ?: java.util.UUID.randomUUID().toString(), type, name.trim(),
-                    if (web) link.trim() else "", if (web) user.trim() else "", secret))
-            }) { Text("Save") }
-        },
-        dismissButton = {
-            Row {
-                if (existing != null) TextButton(onDelete) { Text("Delete") }
-                TextButton(onDismiss) { Text("Cancel") }
-            }
-        },
-    )
-}

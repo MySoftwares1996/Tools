@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -18,31 +17,28 @@ import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
 
-private val Bg = Color(0xFFF4F5FB)
-private val Ink = Color(0xFF1B1F33)
-private val Muted = Color(0xFF7A7F99)
 
 @Composable
 private fun BigCard(emoji: String, title: String, body: String, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.White).clickable(onClick = onClick).padding(24.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(24.dp)
     ) {
-        Text("$emoji  $title", fontSize = 26.sp, color = Ink)
+        Text("$emoji  $title", fontSize = 26.sp, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
-        Text(body, fontSize = 18.sp, color = Muted, lineHeight = 26.sp)
+        Text(body, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 26.sp)
     }
 }
 
 /** First-run screen: start empty or restore an existing backup file. */
 @Composable
 fun WelcomeScreen(onStartFresh: () -> Unit, onRestore: () -> Unit) = Column(
-    Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).statusBarsPadding().padding(24.dp)
+    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).statusBarsPadding().padding(24.dp)
 ) {
     Spacer(Modifier.height(48.dp))
-    Text("Welcome 👋", fontSize = 42.sp, fontWeight = FontWeight.Medium, color = Ink)
+    Text("Welcome 👋", fontSize = 42.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground)
     Spacer(Modifier.height(20.dp))
     Text("Your passwords and PINs, encrypted on this phone. How would you like to begin?",
-        fontSize = 20.sp, color = Muted, lineHeight = 30.sp)
+        fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 30.sp)
     Spacer(Modifier.height(36.dp))
     BigCard("✨", "Start fresh", "New vault: add your website logins and banking PINs.", onStartFresh)
     Spacer(Modifier.height(16.dp))
@@ -50,7 +46,7 @@ fun WelcomeScreen(onStartFresh: () -> Unit, onRestore: () -> Unit) = Column(
         "Pick your backup file (e.g. tools-backup.tlb on Google Drive) and enter its backup password. " +
             "Every saved login and PIN comes back.", onRestore)
     Spacer(Modifier.height(20.dp))
-    Text("Backups are encrypted with the password you set when you made them.", fontSize = 15.sp, color = Muted)
+    Text("Backups are encrypted with the password you set when you made them.", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Backup & restore settings screen. */
@@ -59,13 +55,13 @@ fun BackupScreen(
     folderName: String?, lastBackup: Long, count: Int,
     onChooseFolder: () -> Unit, onBackupNow: () -> Unit, onRestore: () -> Unit, onBack: () -> Unit,
 ) = Column(
-    Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).statusBarsPadding().padding(24.dp)
+    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).statusBarsPadding().padding(24.dp)
 ) {
     TextButton(onBack) { Text("← Back") }
     Spacer(Modifier.height(8.dp))
-    Text("Backup & restore", fontSize = 34.sp, fontWeight = FontWeight.Medium, color = Ink)
+    Text("Backup & restore", fontSize = 34.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground)
     Spacer(Modifier.height(12.dp))
-    Text("$count saved item${if (count == 1) "" else "s"}", fontSize = 18.sp, color = Muted)
+    Text("$count saved item${if (count == 1) "" else "s"}", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(28.dp))
     BigCard("📁", "Backup folder",
         (folderName?.let { "Saving to: $it" } ?: "No folder chosen yet.") +
