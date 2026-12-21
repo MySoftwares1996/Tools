@@ -19,7 +19,7 @@ object UiUpdater {
     private val SAFE_NAME = Regex("^[A-Za-z0-9._-]+$")
 
     fun dir(ctx: Context) = File(ctx.filesDir, "ui_current")
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("tools_prefs", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE)
 
     fun bundledVersion(ctx: Context): Int =
         JSONObject(ctx.assets.open("ui/manifest.json").bufferedReader().readText()).getInt("version")
@@ -34,29 +34,39 @@ object UiUpdater {
         if (downloadedVersion(ctx) <= bundledVersion(ctx)) dir(ctx).deleteRecursively()
     }
 
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private fun fetch(url: String): ByteArray {
         val c = URL("$url?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
         c.connectTimeout = 15000; c.readTimeout = 30000; c.setRequestProperty("Cache-Control", "no-cache")
-        try { return c.inputStream.use { it.readBytes() } } finally { c.disconnect() }
+        try {
+            return c.inputStream.use { it.readCapped(Config.MAX_UI_FILE_BYTES) }
+        } finally { c.disconnect() }
     }
 
     /** Returns the new version number if screens were downloaded, else null. */
     suspend fun check(ctx: Context): Int? = withContext(Dispatchers.IO) {
+        if (!running.compareAndSet(false, true)) return@withContext null   // a check is already in progress
+        try { doCheck(ctx) } finally { running.set(false) }
+    }
+
+    private fun doCheck(ctx: Context): Int? {
         val m = JSONObject(String(fetch(BASE + "manifest.json")))
         val v = m.getInt("version")
-        if (v <= activeVersion(ctx) || m.optInt("minAppVersion", 1) > BuildConfig.VERSION_CODE) return@withContext null
+        if (v <= activeVersion(ctx) || m.optInt("minAppVersion", 1) > BuildConfig.VERSION_CODE) return null
         val files = m.getJSONArray("files")
         val tmp = File(ctx.filesDir, "ui_tmp").apply { deleteRecursively(); mkdirs() }
         for (i in 0 until files.length()) {
             val name = files.getString(i)
-            require(SAFE_NAME.matches(name)) { "bad file name" }
+            require(SAFE_NAME.matches(name) && name.substringAfterLast('.') in Config.UI_FILE_TYPES) { "bad file name" }
             File(tmp, name).writeBytes(fetch(BASE + name))
         }
+        require(File(tmp, "index.html").isFile && File(tmp, "app.js").isFile) { "incomplete ui update" }
         File(tmp, "manifest.json").writeBytes(m.toString().toByteArray())
         val cur = dir(ctx)
         cur.deleteRecursively()
         if (!tmp.renameTo(cur)) error("could not install ui")
         prefs(ctx).edit().putInt("ui_version", v).apply()
-        v
+        return v
     }
 }

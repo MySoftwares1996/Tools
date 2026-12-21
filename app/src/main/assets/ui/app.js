@@ -34,6 +34,7 @@
   /* ---------- screens ---------- */
   function go(screen) {
     S.screen = screen; closeOverlay();
+    var mb = document.getElementById('menuBox'); if (mb) mb.remove();
     var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML }[screen]();
     root.innerHTML = '<div class="screen">' + html + '</div>';
     window.scrollTo(0, 0);
@@ -208,7 +209,7 @@
   function pwSheet(confirm, action) {
     sheet('<h2>' + (confirm ? 'Set backup password' : 'Backup password') + '</h2>' +
       (confirm ? '<p class="muted">You need this password to restore. If you forget it, the backup cannot be opened.</p>' : '') +
-      '<input class="in" id="pw1" type="password" placeholder="Password (min 6)">' +
+      '<input class="in" id="pw1" type="password" placeholder="Password (min 8)">' +
       (confirm ? '<input class="in" id="pw2" type="password" placeholder="Repeat password">' : '') +
       '<div class="actions"><button class="btn ghost" data-a="close">Cancel</button>' +
       '<button class="btn" data-a="pwOk" data-do="' + action + '" data-confirm="' + (confirm ? 1 : 0) + '">OK</button></div>');
@@ -323,7 +324,7 @@
     scrim: function (t, ev) { if (ev.target === t) closeOverlay(); },
     pwOk: function (t) {
       var pw = val('pw1');
-      if (pw.length < 6) return toast('Password must be at least 6 characters');
+      if (pw.length < 8) return toast('Password must be at least 8 characters');
       if (t.dataset.confirm === '1' && pw !== val('pw2')) return toast('Passwords do not match');
       closeOverlay(); toast(t.dataset.do === 'backup' ? 'Encrypting backup…' : 'Restoring…');
       if (t.dataset.do === 'backup') N.backupNow(pw); else N.restore(pw);
@@ -352,7 +353,9 @@
     switch (event) {
       case 'unlocked':
         S.info = d; loadAll();
-        go(!d.onboarded && S.entries.length === 0 ? 'welcome' : 'vault'); break;
+        go(!d.onboarded && S.entries.length === 0 && !d.broken ? 'welcome' : 'vault');
+        if (d.broken) setTimeout(function () { banner('Saved data could not be read. Restore from a backup; nothing was overwritten.', 'Restore', 'restorePick'); }, 50);
+        break;
       case 'locked': S.entries = []; S.notes = []; S.dates = []; S.qr = null; S.info = {}; S.checked = false; go('lock'); break;
       case 'folder': S.info.folderName = d.name; if (S.screen === 'backup') go('backup'); break;
       case 'backup': S.info.lastBackup = d.lastBackup || S.info.lastBackup; toast(d.message); if (S.screen === 'backup') go('backup'); break;

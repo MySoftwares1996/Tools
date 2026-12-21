@@ -1,6 +1,7 @@
 name: Build & release APK
 on:
   workflow_dispatch:   # run manually from the Actions tab (or ask Claude to "release")
+concurrency: release
 permissions:
   contents: write
 jobs:

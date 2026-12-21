@@ -21,7 +21,7 @@ object Backup {
 
     private fun key(password: String, salt: ByteArray): SecretKeySpec {
         val f = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val k = f.generateSecret(PBEKeySpec(password.toCharArray(), salt, 210_000, 256)).encoded
+        val k = f.generateSecret(PBEKeySpec(password.toCharArray(), salt, Config.PBKDF2_ITERATIONS, 256)).encoded
         return SecretKeySpec(k, "AES")
     }
 
@@ -36,7 +36,7 @@ object Backup {
 
     /** Throws if the file is not a Tools backup or the password is wrong. */
     fun decrypt(data: ByteArray, password: String): String {
-        require(data.size > 32 && data.copyOfRange(0, 4).contentEquals(MAGIC)) { "Not a Tools backup file" }
+        require(data.size > 32 + 16 && data.copyOfRange(0, 4).contentEquals(MAGIC)) { "Not a Tools backup file" }
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(password, data.copyOfRange(4, 20)), GCMParameterSpec(128, data.copyOfRange(20, 32)))
         return String(c.doFinal(data, 32, data.size - 32))
@@ -46,10 +46,17 @@ object Backup {
 
     fun writeToFolder(ctx: Context, tree: Uri, bytes: ByteArray) {
         val dir = DocumentFile.fromTreeUri(ctx, tree) ?: error("Backup folder not available")
+        // Write a new file first and only then replace the old backup, so a failure never loses the last good one.
+        val tmpName = "$FILE_NAME.new"
+        dir.findFile(tmpName)?.delete()
+        val tmp = dir.createFile("application/octet-stream", tmpName) ?: error("Could not create file in folder")
+        ctx.contentResolver.openOutputStream(tmp.uri, "wt")!!.use { it.write(bytes) }
+        check(tmp.length() == bytes.size.toLong()) { "Backup file was not written completely" }
         dir.findFile(FILE_NAME)?.delete()
-        val file = dir.createFile("application/octet-stream", FILE_NAME) ?: error("Could not create file in folder")
-        ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(bytes) }
+        if (!tmp.renameTo(FILE_NAME)) error("Saved as $tmpName (could not rename it)")
     }
 
-    fun read(ctx: Context, uri: Uri): ByteArray = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+    fun read(ctx: Context, uri: Uri): ByteArray {
+        return ctx.contentResolver.openInputStream(uri)?.use { it.readCapped(Config.MAX_BACKUP_BYTES) } ?: error("Cannot open file")
+    }
 }

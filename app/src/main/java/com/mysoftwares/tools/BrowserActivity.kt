@@ -95,6 +95,9 @@ class BrowserActivity : FragmentActivity() {
 
     override fun onDestroy() {
         Autofill.clear()
+        // Don't leave a banking session or cached pages behind in this browser.
+        CookieManager.getInstance().removeAllCookies(null)
+        if (::web.isInitialized) { web.clearCache(true); web.clearHistory(); web.clearFormData() }
         if (::web.isInitialized) { (web.parent as? ViewGroup)?.removeView(web); web.destroy() }
         super.onDestroy()
     }

@@ -56,10 +56,13 @@ class MainActivity : FragmentActivity() {
     private val notesStore by lazy { Vault(this, "notes.bin") }
     private val datesStore by lazy { Vault(this, "dates.bin") }
     private val scansDir by lazy { File(filesDir, "scans").apply { mkdirs() } }
-    private val prefs by lazy { getSharedPreferences("tools_prefs", MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences(Config.PREFS, MODE_PRIVATE) }
 
     private val entries = mutableListOf<Entry>()
     @Volatile private var unlocked = false
+    @Volatile private var vaultBroken = false   // vault file could not be read: never overwrite it
+    private var authenticating = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var lockedAt = 0L
     private var treeUri: Uri? = null
     private var folderName: String? = null
@@ -119,6 +122,10 @@ class MainActivity : FragmentActivity() {
                 override fun shouldInterceptRequest(view: WebView, r: WebResourceRequest) = loader.shouldInterceptRequest(r.url)
                 // The page never navigates anywhere else.
                 override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest) = true
+                // If the web view's process dies, rebuild the screen instead of crashing.
+                override fun onRenderProcessGone(view: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
+                    runOnUiThread { recreate() }; return true
+                }
             }
         }
         setContentView(web)
@@ -147,8 +154,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         // Re-lock if the app was in the background for more than 30 seconds.
-        if (unlocked && System.currentTimeMillis() - lockedAt > 30_000) {
-            unlocked = false; entries.clear(); emit("locked", JSONObject())
+        if (unlocked && System.currentTimeMillis() - lockedAt > Config.AUTO_LOCK_MS) {
+            unlocked = false; synchronized(entries) { entries.clear() }; emit("locked", JSONObject())
         }
         if (!unlocked) authenticate()
     }
@@ -156,19 +163,30 @@ class MainActivity : FragmentActivity() {
     override fun onStop() { super.onStop(); lockedAt = System.currentTimeMillis() }
 
     private fun authenticate() {
+        if (authenticating || unlocked) return   // never stack two unlock prompts
+        authenticating = true
         val auth = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
         if (BiometricManager.from(this).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) {
-            toast("Set a phone screen lock to protect your vault"); open(); return
+            authenticating = false; toast("Set a phone screen lock to protect your vault"); open(); return
         }
         BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = open()
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { authenticating = false; open() }
+            override fun onAuthenticationError(code: Int, msg: CharSequence) { authenticating = false }
         }).authenticate(
             BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Tools").setAllowedAuthenticators(auth).build()
         )
     }
 
     private fun open() {
-        synchronized(entries) { entries.clear(); entries.addAll(vault.load()) }
+        authenticating = false
+        try {
+            synchronized(entries) { entries.clear(); entries.addAll(vault.load()) }
+            vaultBroken = false
+        } catch (e: Exception) {
+            // Wrong/lost key or damaged file. Show an empty vault but refuse to save over the old data.
+            vaultBroken = true
+            toast("Your saved data could not be read. Restore from a backup. Nothing has been overwritten.")
+        }
         unlocked = true
         emit("unlocked", stateJson())
     }
@@ -176,7 +194,7 @@ class MainActivity : FragmentActivity() {
     private fun stateJson() = JSONObject()
         .put("unlocked", unlocked).put("versionName", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
         .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
-        .put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
+        .put("broken", vaultBroken).put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
     private fun emit(event: String, payload: JSONObject) = runOnUiThread {
         if (::web.isInitialized)
@@ -199,11 +217,16 @@ class MainActivity : FragmentActivity() {
     private fun scanFile(name: String): File? =
         if (Regex("^[A-Za-z0-9._-]+\\.pdf$").matches(name)) File(scansDir, name).takeIf { it.isFile } else null
 
+    /** An exception thrown from a JavaScript bridge method would crash the whole app. */
+    private inline fun safe(block: () -> Unit) {
+        try { block() } catch (e: Exception) { toast("Something went wrong: ${e.message}") }
+    }
+
     private inner class Bridge {
-        @JavascriptInterface fun notes(): String = if (!unlocked) "[]" else notesStore.loadText() ?: "[]"
-        @JavascriptInterface fun saveNotes(json: String) { if (unlocked) notesStore.saveText(JSONArray(json).toString()) }
-        @JavascriptInterface fun dates(): String = if (!unlocked) "[]" else datesStore.loadText() ?: "[]"
-        @JavascriptInterface fun saveDates(json: String) { if (unlocked) datesStore.saveText(JSONArray(json).toString()) }
+        @JavascriptInterface fun notes(): String = if (!unlocked) "[]" else try { notesStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
+        @JavascriptInterface fun saveNotes(json: String) = safe { if (unlocked && !vaultBroken) notesStore.saveText(JSONArray(json).toString()) }
+        @JavascriptInterface fun dates(): String = if (!unlocked) "[]" else try { datesStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
+        @JavascriptInterface fun saveDates(json: String) = safe { if (unlocked && !vaultBroken) datesStore.saveText(JSONArray(json).toString()) }
 
         @JavascriptInterface fun notificationsOn(): Boolean = Reminders.canNotify(this@MainActivity)
         @JavascriptInterface fun requestNotifications() {
@@ -253,17 +276,18 @@ class MainActivity : FragmentActivity() {
         @JavascriptInterface fun unlock() { runOnUiThread { authenticate() } }
         @JavascriptInterface fun list(): String = if (!unlocked) "[]" else synchronized(entries) { Vault.toJson(entries) }
 
-        @JavascriptInterface fun upsert(json: String) {
-            if (!unlocked) return
+        @JavascriptInterface fun upsert(json: String) = safe {
+            if (!unlocked || vaultBroken) return@safe
             val e = Vault.fromJson("[$json]").first()
+            require(e.name.length <= 200 && e.secret.length <= 500 && e.link.length <= 500 && e.username.length <= 300) { "Entry too long" }
             synchronized(entries) {
                 val i = entries.indexOfFirst { it.id == e.id }
                 if (i >= 0) entries[i] = e else entries.add(e)
                 vault.save(entries.toList())
             }
         }
-        @JavascriptInterface fun remove(id: String) {
-            if (!unlocked) return
+        @JavascriptInterface fun remove(id: String) = safe {
+            if (!unlocked || vaultBroken) return@safe
             synchronized(entries) { entries.removeAll { it.id == id }; vault.save(entries.toList()) }
         }
         @JavascriptInterface fun finishOnboarding() { prefs.edit().putBoolean("onboarded", true).apply() }
@@ -276,15 +300,22 @@ class MainActivity : FragmentActivity() {
                 if (sensitive && Build.VERSION.SDK_INT >= 33)
                     clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
                 cm.setPrimaryClip(clip)
-                Toast.makeText(this@MainActivity, "$label copied", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, if (sensitive) "$label copied (clears in 1 min)" else "$label copied", Toast.LENGTH_SHORT).show()
+                if (sensitive) main.postDelayed({
+                    // only wipe it if it is still what we copied
+                    if (cm.primaryClip?.getItemAt(0)?.text?.toString() == value) {
+                        if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+                    }
+                }, Config.CLIPBOARD_CLEAR_MS)
             }
         }
         /** Opens the saved portal in the in-app browser with the username and password filled in. */
         @JavascriptInterface fun openLogin(id: String) {
             if (!unlocked) return
             val e = synchronized(entries) { entries.firstOrNull { it.id == id } } ?: return
-            val u = if ("://" in e.link) e.link else "https://${e.link}"
-            if (!u.startsWith("https://") && !u.startsWith("http://")) return
+            // Logins are only ever opened over https; an http:// link is upgraded.
+            val u = (if ("://" in e.link) e.link.trim() else "https://${e.link.trim()}").replaceFirst("http://", "https://")
+            if (!u.startsWith("https://") || Uri.parse(u).host.isNullOrEmpty()) { toast("This portal link is not valid"); return }
             Autofill.set(u, e.username, e.secret)
             runOnUiThread { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) }
         }
@@ -302,12 +333,15 @@ class MainActivity : FragmentActivity() {
                 val r = JSONObject()
                 try {
                     check(unlocked) { "Vault is locked, unlock and try again" }
+                    check(!vaultBroken) { "Saved data could not be read, so there is nothing safe to back up" }
                     val tree = treeUri ?: error("Choose a backup folder first")
-                    val payload = JSONObject()
-                        .put("entries", JSONArray(Vault.toJson(synchronized(entries) { entries.toList() })))
-                        .put("notes", JSONArray(notesStore.loadText() ?: "[]"))
-                        .put("dates", JSONArray(datesStore.loadText() ?: "[]")).toString()
-                    val bytes = withContext(Dispatchers.Default) { Backup.encrypt(payload, password) }
+                    val bytes = withContext(Dispatchers.Default) {
+                        val payload = JSONObject()
+                            .put("entries", JSONArray(Vault.toJson(synchronized(entries) { entries.toList() })))
+                            .put("notes", JSONArray(notesStore.loadText() ?: "[]"))
+                            .put("dates", JSONArray(datesStore.loadText() ?: "[]")).toString()
+                        Backup.encrypt(payload, password)
+                    }
                     withContext(Dispatchers.IO) { Backup.writeToFolder(this@MainActivity, tree, bytes) }
                     val now = System.currentTimeMillis()
                     prefs.edit().putLong("last_backup", now).apply()
@@ -323,19 +357,24 @@ class MainActivity : FragmentActivity() {
                 try {
                     check(unlocked) { "Vault is locked, unlock and try again" }
                     val uri = restoreUri ?: error("No file chosen")
-                    val text = withContext(Dispatchers.IO) { Backup.decrypt(Backup.read(this@MainActivity, uri), password) }
-                    // Older backups are just a list of logins; newer ones also hold notes and dates.
-                    val root = if (text.trimStart().startsWith("[")) JSONObject().put("entries", JSONArray(text)) else JSONObject(text)
-                    val list = Vault.fromJson(root.optJSONArray("entries")?.toString() ?: "[]")
-                    root.optJSONArray("notes")?.let { notesStore.saveText(mergeById(notesStore.loadText(), it)) }
-                    root.optJSONArray("dates")?.let { datesStore.saveText(mergeById(datesStore.loadText(), it)) }
-                    synchronized(entries) {
-                        list.forEach { e ->
-                            val i = entries.indexOfFirst { it.id == e.id }
-                            if (i >= 0) entries[i] = e else entries.add(e)
+                    withContext(Dispatchers.IO) {
+                        val text = Backup.decrypt(Backup.read(this@MainActivity, uri), password)
+                        // Older backups are just a list of logins; newer ones also hold notes and dates.
+                        val root = if (text.trimStart().startsWith("[")) JSONObject().put("entries", JSONArray(text)) else JSONObject(text)
+                        val list = Vault.fromJson(root.optJSONArray("entries")?.toString() ?: "[]")
+                        // Parse everything first, then write, so a bad file changes nothing.
+                        val notes = root.optJSONArray("notes")?.let { mergeById(notesStore.loadText(), it) }
+                        val dates = root.optJSONArray("dates")?.let { mergeById(datesStore.loadText(), it) }
+                        synchronized(entries) {
+                            list.forEach { e ->
+                                val i = entries.indexOfFirst { it.id == e.id }
+                                if (i >= 0) entries[i] = e else entries.add(e)
+                            }
+                            vault.save(entries.toList())
                         }
-                        vault.save(entries.toList())
+                        notes?.let(notesStore::saveText); dates?.let(datesStore::saveText)
                     }
+                    vaultBroken = false
                     prefs.edit().putBoolean("onboarded", true).apply()
                     r.put("ok", true).put("message", "Backup restored")
                 } catch (e: javax.crypto.AEADBadTagException) {

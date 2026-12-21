@@ -6,6 +6,8 @@ import android.security.keystore.KeyProperties
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -29,7 +31,9 @@ data class Entry(
 class Vault(context: Context, name: String = "vault.bin") {
     private val file = File(context.filesDir, name)
 
-    private fun key(): SecretKey {
+    private fun key(): SecretKey = synchronized(ALIAS) { loadOrCreateKey() }
+
+    private fun loadOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
@@ -44,7 +48,7 @@ class Vault(context: Context, name: String = "vault.bin") {
     }
 
     /** Decrypted text of this file, or null if nothing was saved yet. */
-    fun loadText(): String? {
+    @Synchronized fun loadText(): String? {
         if (!file.exists()) return null
         val raw = file.readBytes()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -52,12 +56,12 @@ class Vault(context: Context, name: String = "vault.bin") {
         return String(cipher.doFinal(raw, 12, raw.size - 12))
     }
 
-    fun saveText(text: String) {
+    @Synchronized fun saveText(text: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeBytes(cipher.iv + cipher.doFinal(text.toByteArray()))
-        tmp.renameTo(file)
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
     fun load(): List<Entry> = loadText()?.let(::fromJson) ?: emptyList()

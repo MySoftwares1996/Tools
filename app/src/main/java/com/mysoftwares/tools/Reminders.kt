@@ -29,7 +29,7 @@ object Reminders {
 
     fun schedule(ctx: Context) {
         val now = LocalDateTime.now()
-        var next = now.toLocalDate().atTime(LocalTime.of(9, 0))
+        var next = now.toLocalDate().atTime(LocalTime.of(Config.REMINDER_HOUR, 0))
         if (!next.isAfter(now)) next = next.plusDays(1)
         val delay = ChronoUnit.MINUTES.between(now, next)
         val req = PeriodicWorkRequestBuilder<ReminderWorker>(24, TimeUnit.HOURS)
@@ -58,7 +58,7 @@ object Reminders {
             ctx.getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(NotificationChannel(CHANNEL, "Birthdays & important dates", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        for (i in 0 until arr.length()) {
+        for (i in 0 until arr.length()) try {
             val o = arr.getJSONObject(i)
             val occ = nextOccurrence(o.getInt("month"), o.getInt("day"), today)
             val delta = ChronoUnit.DAYS.between(today, occ).toInt()
@@ -74,7 +74,7 @@ object Reminders {
                 .setContentText(whenText + (if (o.optString("kind") == "birthday") age else ""))
                 .setContentIntent(open).setAutoCancel(true).build()
             NotificationManagerCompat.from(ctx).notify((o.getString("id") + delta).hashCode(), n)
-        }
+        } catch (e: Exception) { /* skip one malformed date, keep the rest */ }
     }
 }
 

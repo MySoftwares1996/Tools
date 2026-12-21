@@ -44,6 +44,8 @@ object Updater {
 
     /** Returns false if the user must first allow "install unknown apps" for Tools. */
     suspend fun downloadAndInstall(context: Context, info: UpdateInfo): Boolean {
+        val host = Uri.parse(info.apkUrl).host ?: ""
+        require(info.apkUrl.startsWith("https://") && (host == "github.com" || host.endsWith(".githubusercontent.com"))) { "Untrusted update URL" }
         if (!context.packageManager.canRequestPackageInstalls()) {
             context.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
