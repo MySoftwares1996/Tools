@@ -35,6 +35,8 @@ android {
                 signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
+    // The release build ran a lint pass that downloads many extra libraries and failed on a Maven Central rate limit.
+    lint { checkReleaseBuilds = false }
     buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
