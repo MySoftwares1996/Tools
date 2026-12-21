@@ -152,12 +152,13 @@
   function cardHTML(e) {
     var web = e.type === 'WEB', id = ' data-id="' + esc(e.id) + '"';
     var f = '';
-    if (web && e.link) f += field('Portal', esc(e.link), '<button class="icon" data-a="open"' + id + '>↗</button>');
+    if (web && e.link) f += field('Portal', esc(e.link), '<button class="btn open-btn" data-a="open"' + id + '>Open &amp; fill</button>');
     if (web) f += field('Username', esc(e.username), '<button class="icon" data-a="copyUser"' + id + '>⧉</button>');
     f += field(web ? 'Password' : 'PIN', '••••••••', '<button class="icon" data-a="reveal"' + id + '>👁</button><button class="icon" data-a="copySecret"' + id + '>⧉</button>');
     return '<div class="card entry" data-id="' + esc(e.id) + '"><div class="head" data-a="toggle"' + id + '>' +
       '<div class="avatar">' + (web ? '🌐' : '🏦') + '</div><div class="grow"><div class="name">' + esc(e.name) + '</div>' +
       '<div class="sub">' + (web ? esc(e.username || 'Website') : 'Login PIN') + '</div></div>' +
+      (web && e.link ? '<button class="icon open" data-a="open"' + id + ' title="Open and fill">↗</button>' : '') +
       '<button class="icon" data-a="edit"' + id + '>✎</button></div>' +
       '<div class="more"><div><div class="fields">' + f + '</div></div></div></div>';
   }
@@ -282,7 +283,7 @@
     },
     copyUser: function (t) { var e = find(t.dataset.id); N.copy('Username', e.username || '', false); },
     copySecret: function (t) { var e = find(t.dataset.id); N.copy(e.type === 'WEB' ? 'Password' : 'PIN', e.secret, true); },
-    open: function (t) { N.openUrl(find(t.dataset.id).link); },
+    open: function (t) { var e = find(t.dataset.id); if (N.openLogin) N.openLogin(e.id); else N.openUrl(e.link); },
     reveal: function (t) {
       var e = find(t.dataset.id), val = t.closest('.field').querySelector('.val');
       var shown = val.dataset.shown === '1';

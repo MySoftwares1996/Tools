@@ -1,0 +1,131 @@
+package com.mysoftwares.tools
+
+import android.annotation.SuppressLint
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.addCallback
+import androidx.fragment.app.FragmentActivity
+import org.json.JSONObject
+
+/** Credentials for the login page being opened. Kept in memory only, cleared when the browser closes. */
+object Autofill {
+    @Volatile var url = ""; @Volatile var user = ""; @Volatile var pass = ""
+    fun set(url: String, user: String, pass: String) { this.url = url; this.user = user; this.pass = pass }
+    fun clear() { url = ""; user = ""; pass = "" }
+}
+
+/**
+ * In-app browser: opens the saved portal, fills the username and password, and leaves the
+ * Login button to you. Auto-fill only happens on https pages of the saved site (or its subdomains);
+ * the "Fill" button fills on any page you choose.
+ */
+class BrowserActivity : FragmentActivity() {
+    private lateinit var web: WebView
+    private val user = Autofill.user
+    private val pass = Autofill.pass
+    private val startUrl = Autofill.url
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        if (startUrl.isEmpty()) { finish(); return }
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        val title = TextView(this).apply { textSize = 16f; setTextColor(Color.parseColor("#1B1F33")); maxLines = 1; text = Uri.parse(startUrl).host }
+        val close = Button(this).apply { text = "✕"; setOnClickListener { finish() } }
+        val fill = Button(this).apply { text = "Fill"; setOnClickListener {
+            Toast.makeText(this@BrowserActivity, "Filling on ${Uri.parse(web.url ?: startUrl).host}", Toast.LENGTH_SHORT).show(); inject() } }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#F4F5FB")); setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(close); addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+            addView(fill)
+        }
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        web = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(v: WebView, p: Int) { progress.progress = p; progress.visibility = if (p < 100) android.view.View.VISIBLE else android.view.View.GONE }
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                    val s = r.url.scheme; return s != "https" && s != "http"
+                }
+                override fun onPageFinished(v: WebView, url: String) {
+                    title.text = Uri.parse(url).host
+                    if (url.startsWith("https://") && sameSite(Uri.parse(url).host, Uri.parse(startUrl).host)) inject()
+                }
+            }
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(bar); addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
+            addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        })
+        web.loadUrl(startUrl)
+        onBackPressedDispatcher.addCallback(this) { if (web.canGoBack()) web.goBack() else finish() }
+    }
+
+    private fun sameSite(a: String?, b: String?): Boolean =
+        a != null && b != null && (a == b || a.endsWith(".$b") || b.endsWith(".$a"))
+
+    private fun inject() {
+        web.evaluateJavascript("($FILL_JS)(${JSONObject.quote(user)}, ${JSONObject.quote(pass)})", null)
+    }
+
+    override fun onDestroy() {
+        Autofill.clear()
+        if (::web.isInitialized) { (web.parent as? ViewGroup)?.removeView(web); web.destroy() }
+        super.onDestroy()
+    }
+
+    private companion object {
+        /** Fills the visible login fields; keeps watching ~20s so multi-step and script-built forms work. */
+        const val FILL_JS = """function(u, p) {
+  function vis(e) { var r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }
+  function set(e, v) {
+    var d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value');
+    d.set.call(e, v);
+    e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+  function run() {
+    var all = [].slice.call(document.querySelectorAll('input')).filter(vis);
+    var pw = all.filter(function (i) { return i.type === 'password' && !i.readOnly; })[0];
+    var texts = all.filter(function (i) { return ['', 'text', 'email', 'tel'].indexOf(i.type) >= 0 && !i.readOnly && !i.disabled; });
+    var user = null;
+    if (pw) { for (var k = all.indexOf(pw) - 1; k >= 0; k--) if (texts.indexOf(all[k]) >= 0) { user = all[k]; break; } }
+    else user = texts.filter(function (i) { return /user|email|login|mail|phone|mobile|customer|account|id/i.test(i.name + ' ' + i.id + ' ' + i.autocomplete + ' ' + i.placeholder); })[0] || null;
+    if (user && u && !user.value) set(user, u);
+    if (pw && p && !pw.value) set(pw, p);
+    return !!(user || pw);
+  }
+  run();
+  var t = null, stop = Date.now() + 20000;
+  new MutationObserver(function (m, o) {
+    if (Date.now() > stop) return o.disconnect();
+    clearTimeout(t); t = setTimeout(run, 300);
+  }).observe(document.documentElement, {childList: true, subtree: true});
+}"""
+    }
+}

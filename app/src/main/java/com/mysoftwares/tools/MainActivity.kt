@@ -279,6 +279,15 @@ class MainActivity : FragmentActivity() {
                 Toast.makeText(this@MainActivity, "$label copied", Toast.LENGTH_SHORT).show()
             }
         }
+        /** Opens the saved portal in the in-app browser with the username and password filled in. */
+        @JavascriptInterface fun openLogin(id: String) {
+            if (!unlocked) return
+            val e = synchronized(entries) { entries.firstOrNull { it.id == id } } ?: return
+            val u = if ("://" in e.link) e.link else "https://${e.link}"
+            if (!u.startsWith("https://") && !u.startsWith("http://")) return
+            Autofill.set(u, e.username, e.secret)
+            runOnUiThread { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) }
+        }
         @JavascriptInterface fun openUrl(link: String) {
             val u = if ("://" in link) link else "https://$link"
             if (!u.startsWith("http://") && !u.startsWith("https://")) return
