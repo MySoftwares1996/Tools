@@ -190,6 +190,10 @@
         '<div class="grow"><div class="name">' + esc(c.title) + '</div><div class="sub">' + k[1] + (n ? ' · ' + n + ' photo' + (n > 1 ? 's' : '') : '') + '</div></div></div></div>';
     }).join('') : empty('🪪', 'No IDs or photos yet', 'Tap Add to keep an ID card or photo, encrypted on this phone.');
   }
+  function scanTitle(name) {   // scan-20261221-234601.pdf -> Scan · 21 Dec 2026, 23:46
+    var m = /^scan-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(name);
+    return m ? 'Scan · ' + (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ' ' + m[1] + ', ' + m[4] + ':' + m[5] : name;
+  }
   function renderScan() {
     var scans = []; try { scans = JSON.parse(N.listScans()); } catch (e) {}
     document.getElementById('count').textContent = scans.length + ' saved scan' + (scans.length === 1 ? '' : 's');
@@ -204,8 +208,8 @@
       bigCard('🔳', 'QR / barcode', 'Scan a code with the camera.', 'scanQr') +
       bigCard('📄', 'Scan document', 'Scan paper into a PDF with automatic edge detection.', 'scanDoc') + qr +
       (scans.length ? '<h3 style="font-weight:500;margin:22px 4px 10px">Saved scans</h3>' + scans.map(function (f) {
-        return '<div class="card entry"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(f.name) + '</div>' +
-          '<div class="sub">' + Math.max(1, Math.round(f.size / 1024)) + ' KB</div></div>' +
+        return '<div class="card entry"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanTitle(f.name)) + '</div>' +
+          '<div class="sub">' + Math.max(1, Math.round(f.size / 1024)) + ' KB · ' + esc(f.name) + '</div></div>' +
           '<button class="icon" data-a="shareScan" data-n="' + esc(f.name) + '">⤴</button>' +
           '<button class="icon" data-a="delScan" data-n="' + esc(f.name) + '">🗑</button></div></div>';
       }).join('') : '');
