@@ -134,16 +134,7 @@ class MainActivity : FragmentActivity() {
     private val idScan = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         if (res.resultCode != RESULT_OK) return@registerForActivityResult
         val uri = GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pages?.firstOrNull()?.imageUri ?: return@registerForActivityResult
-        // Open the photo editor first (trim edges / filter) instead of saving straight away.
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    workDir.deleteRecursively()
-                    contentResolver.openInputStream(uri)!!.use { inp -> File(workDir, "page_0.jpg").outputStream().use { inp.copyTo(it) } }
-                }
-                emit("idScanned", JSONObject().put("slot", pendingSlot))
-            } catch (e: Exception) { toast("Could not read the scan: ${e.message}") }
-        }
+        importImage(uri, null)   // saved straight away, as before; use "Crop / filter" on the photo afterwards if needed
     }
 
     private fun startScanner(pageLimit: Int, launch: (IntentSenderRequest) -> Unit) {
