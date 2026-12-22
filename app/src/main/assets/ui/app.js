@@ -464,10 +464,12 @@
       bigCard('🔳', 'QR / barcode', 'Scan a code with the camera.', 'scanQr') +
       bigCard('📄', 'Scan document', 'Scan paper into a PDF with automatic edge detection.', 'scanDoc') + qr +
       (scans.length ? '<h3 style="font-weight:500;margin:22px 4px 10px">Saved scans</h3>' + scans.map(function (f) {
-        return '<div class="card entry" data-a="openScan" data-n="' + esc(f.name) + '" style="cursor:pointer"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanLabel(f.name)) + '</div>' +
-          '<div class="sub">' + Math.max(1, Math.round(f.size / 1024)) + ' KB · ' + esc(f.name) + '</div></div>' +
-          '<button class="icon" data-a="renameScan" data-n="' + esc(f.name) + '" aria-label="Rename">✎</button><button class="icon" data-a="shareScan" data-n="' + esc(f.name) + '">⤴</button>' +
-          '<button class="icon" data-a="delScan" data-n="' + esc(f.name) + '">🗑</button></div></div>';
+        var pages = '';
+        return '<div class="card scanrow" data-a="openScan" data-n="' + esc(f.name) + '" style="cursor:pointer"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanLabel(f.name)) + '</div>' +
+          '<div class="sub">' + (f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB') + ' · PDF · tap to open</div></div></div>' +
+          '<div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-a="renameScan" data-n="' + esc(f.name) + '">✎ Rename</button>' +
+          '<button class="btn ghost" data-a="shareScan" data-n="' + esc(f.name) + '">⤴ Share</button>' +
+          '<button class="btn ghost" data-a="delScan" data-n="' + esc(f.name) + '" style="color:var(--danger)">🗑 Delete</button></div></div>';
       }).join('') : '');
   }
   function field(label, value, btns) {
@@ -590,7 +592,10 @@
       (c.note ? '<p class="muted">' + esc(c.note) + '</p>' : '') +
       (c.expiry ? '<p class="muted">Expiry: ' + esc(c.expiry) + '</p>' : '') +
       ['front', 'back'].filter(function (s) { return c[s]; }).map(function (s) {
-        return '<div class="slot"><img data-img="' + esc(c[s]) + '" alt="" data-a="viewImg" data-f="' + esc(c[s]) + '" style="cursor:zoom-in"><button class="btn ghost" data-a="viewImg" data-f="' + esc(c[s]) + '">🔍 Open</button><button class="btn ghost" data-a="shareImg" data-f="' + esc(c[s]) + '">Share photo</button></div>'; }).join('') +
+        return '<div class="slot"><small class="muted">' + (s === 'front' ? 'Front' : 'Back') + '</small>' +
+          '<img data-img="' + esc(c[s]) + '" alt="" data-a="viewImg" data-f="' + esc(c[s]) + '" style="cursor:zoom-in">' +
+          '<div class="btnrow"><button class="btn ghost" data-a="viewImg" data-f="' + esc(c[s]) + '">🔍 Open full size</button>' +
+          '<button class="btn ghost" data-a="shareImg" data-f="' + esc(c[s]) + '">⤴ Share</button></div></div>'; }).join('') +
       '<div class="actions"><button class="btn ghost" data-a="close">Close</button><button class="btn" data-a="editCard" data-id="' + esc(c.id) + '">Edit</button></div>');
     loadImgs(overlay);
   }
