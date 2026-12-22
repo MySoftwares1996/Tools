@@ -237,6 +237,13 @@
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📋 Clear copied passwords</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Passwords and PINs you copy are wiped from the clipboard after:</p>' +
         chips('clip_s', i.clipSec == null ? 60 : i.clipSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Never']]) + '</div>' +
       bigCard('📥', 'Import logins from a CSV file', 'Move your passwords in from Chrome, Edge or Bitwarden exports. Duplicates are skipped.', 'importPick') +
+      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🙈 Block screenshots</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Hide Tools from screenshots, screen recordings and the recent-apps view.</p>' +
+        chips('secure', i.secure ? 1 : 0, [[0, 'Off'], [1, 'On']]) + '</div>' +
+      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🧩 Home-screen widget</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Add the "Tools dates" widget from your launcher to see upcoming birthdays. Show their names on it?</p>' +
+        chips('widget_names', i.widgetNames === false ? 0 : 1, [[1, 'Show names'], [0, 'Hide names']]) + '</div>' +
+      bigCard('🗑️', 'Recently deleted', 'Restore a login, note or date you deleted in the last 30 days.', 'goTrash') +
+      bigCard('🆘', 'Emergency sheet', 'Make a summary of key accounts to share with a family member.', 'goEmergency') +
+      bigCard('🐞', 'Error log', 'See and share technical errors if something goes wrong.', 'goLog') +
       bigCard('🛡️', 'Security check', 'Find reused and weak passwords, and set how many old passwords to keep.', 'goSecurity');
   }
   function parseCsv(t) {
@@ -267,7 +274,7 @@
       if (!name) return;
       var user = cl >= 0 ? (r[cl] || '').trim() : '', key = (name + '|' + user).toLowerCase();
       if (have[key]) { skipped++; return; } have[key] = 1;
-      fresh.push({ id: uid(), type: 'WEB', name: name.slice(0, 200), link: url.slice(0, 500), username: user.slice(0, 300), secret: pw.slice(0, 500), history: [], fav: false });
+      fresh.push({ id: uid(), type: 'WEB', name: name.slice(0, 200), link: url.slice(0, 500), username: user.slice(0, 300), secret: pw.slice(0, 500), history: [], fav: false, totp: '', changed: Date.now() });
     });
     S.importRows = fresh;
     sheet('<h2>Import logins</h2><p>Found <b>' + fresh.length + '</b> new login' + (fresh.length === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' already saved, skipped)' : '') + '.</p>' +
@@ -294,16 +301,118 @@
     if (strengthText(v, 'WEB') === 'Weak') return 'Easy to guess';
     return '';
   }
+  /* ---------- 2FA codes (TOTP, RFC 6238), computed on this phone ---------- */
+  function b32(s) {
+    var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', bits = '', out = [], i;
+    s = String(s || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+    for (i = 0; i < s.length; i++) bits += ('00000' + A.indexOf(s[i]).toString(2)).slice(-5);
+    for (i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.substr(i, 8), 2));
+    return new Uint8Array(out);
+  }
+  function totpSecret(v) {
+    v = String(v || '').trim(); var m = /[?&]secret=([^&]+)/i.exec(v);
+    return (m ? decodeURIComponent(m[1]) : v).replace(/[\s-]+/g, '').toUpperCase();
+  }
+  function totp(secret, now, digits) {
+    digits = digits || 6; var key = b32(secret);
+    if (!key.length || !(window.crypto && crypto.subtle)) return Promise.reject(new Error('no key'));
+    var c = Math.floor((now || Date.now()) / 30000), buf = new ArrayBuffer(8), dv = new DataView(buf);
+    dv.setUint32(0, Math.floor(c / 4294967296)); dv.setUint32(4, c >>> 0);
+    return crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
+      .then(function (k) { return crypto.subtle.sign('HMAC', k, buf); })
+      .then(function (sig) {
+        var h = new Uint8Array(sig), o = h[h.length - 1] & 15;
+        var n = (((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % Math.pow(10, digits);
+        return ('0000000000' + n).slice(-digits);
+      });
+  }
+  function tickTotp() {
+    var els = document.querySelectorAll('.totp[data-id]'); if (!els.length) return;
+    var left = 30 - (Math.floor(Date.now() / 1000) % 30);
+    [].forEach.call(els, function (el) {
+      var e = find(el.dataset.id); if (!e || !e.totp) return;
+      totp(e.totp).then(function (c) { el.textContent = c.slice(0, 3) + ' ' + c.slice(3); el.dataset.code = c; }, function () { el.textContent = 'Invalid secret'; });
+      var t = el.parentNode.querySelector('.tleft'); if (t) t.textContent = left + 's';
+    });
+  }
+  setInterval(tickTotp, 1000);
+
+  /* ---------- breach check: only the first 5 characters of a SHA-1 hash leave the phone ---------- */
+  function sha1hex(str) {
+    return crypto.subtle.digest('SHA-1', new TextEncoder().encode(str)).then(function (b) {
+      return [].map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('').toUpperCase();
+    });
+  }
+  function pwned(pw) {
+    return sha1hex(pw).then(function (h) {
+      return fetch('https://api.pwnedpasswords.com/range/' + h.slice(0, 5)).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.text(); })
+        .then(function (t) { var rest = h.slice(5), n = 0; t.split(/\r?\n/).forEach(function (l) { var p = l.split(':'); if (p[0] === rest) n = parseInt(p[1], 10) || 0; }); return n; });
+    });
+  }
+  function runBreach() {
+    if (S.breach && S.breach.running) return;
+    var web = S.entries.filter(function (e) { return e.type === 'WEB' && e.secret; }), seen = {}, counts = {};
+    S.breach = { running: true, done: 0, total: 0, hits: null };
+    var secrets = []; web.forEach(function (e) { if (!seen[e.secret]) { seen[e.secret] = 1; secrets.push(e.secret); } });
+    S.breach.total = secrets.length; go('security');
+    var p = Promise.resolve();
+    secrets.forEach(function (s) {
+      p = p.then(function () { return pwned(s); }).then(function (n) { counts[s] = n; S.breach.done++; var el = document.getElementById('bprog'); if (el) el.textContent = S.breach.done + ' / ' + S.breach.total; });
+    });
+    p.then(function () {
+      S.breach = { running: false, hits: web.filter(function (e) { return counts[e.secret] > 0; }).map(function (e) { return { e: e, n: counts[e.secret] }; }) };
+      if (S.screen === 'security') go('security');
+    }, function () { S.breach = null; toast('Could not reach the breach service. Check your internet.'); if (S.screen === 'security') go('security'); });
+  }
+
+  /* ---------- recently deleted (kept 30 days, encrypted) ---------- */
+  function trashLoad() { try { var t = JSON.parse(N.trash()), cut = Date.now() - 30 * 86400000; return t.filter(function (x) { return x.at > cut; }); } catch (e) { return []; } }
+  function trashAdd(kind, obj) {
+    var t = trashLoad(), at = Date.now(); t.unshift({ k: kind, at: at, d: obj }); N.saveTrash(JSON.stringify(t.slice(0, 200))); return at;
+  }
+  function trashDrop(at) { N.saveTrash(JSON.stringify(trashLoad().filter(function (x) { return x.at !== at; }))); }
+  function trashHTML() {
+    var t = trashLoad(), KL = { entry: '🔐 Login', note: '📝 Note', date: '🎂 Date' };
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+      '<h1 style="font-size:30px;margin-top:12px">Recently deleted</h1><p class="muted">Kept for 30 days, then removed for good.</p>' +
+      (t.length ? t.map(function (x) {
+        var name = x.k === 'entry' ? x.d.name : x.k === 'note' ? (x.d.title || 'Untitled') : x.d.title, days = Math.floor((Date.now() - x.at) / 86400000);
+        return '<div class="card scanrow"><div class="head"><div class="grow"><div class="name" style="font-size:16px">' + esc(name) + '</div><div class="sub">' + KL[x.k] + ' · deleted ' + (days ? days + ' days ago' : 'today') + '</div></div></div>' +
+          '<div class="btnrow" style="margin-top:12px"><button class="btn" data-a="trashRestore" data-at="' + x.at + '">↩ Restore</button><button class="btn ghost" data-a="trashPurge" data-at="' + x.at + '" style="color:var(--danger)">Delete for good</button></div></div>';
+      }).join('') : empty('🗑️', 'Nothing here', 'Deleted logins, notes and dates wait here for 30 days.'));
+  }
+  /* ---------- error log ---------- */
+  function logHTML() {
+    var t = N.logText();
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+      '<h1 style="font-size:30px;margin-top:12px">Error log</h1><p class="muted">Technical messages only, never passwords. Share it if something keeps going wrong.</p>' +
+      (t ? '<pre class="logbox">' + esc(t) + '</pre><div class="btnrow"><button class="btn ghost" data-a="logShare">⤴ Share</button><button class="btn ghost" data-a="logClear" style="color:var(--danger)">Clear</button></div>' :
+        empty('🎉', 'No errors recorded', 'Everything has been running fine.'));
+  }
+  /* ---------- emergency sheet ---------- */
+  function emergencyHTML() {
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+      '<h1 style="font-size:30px;margin-top:12px">Emergency sheet</h1><p class="muted">Make a short summary for a trusted family member. Choose what to include, then share it.</p>' +
+      '<textarea class="in" id="em_note" rows="4" placeholder="Contacts and instructions, e.g. who to call, where documents are kept"></textarea>' +
+      '<div class="gh">Accounts to list</div><div class="chips wrap" id="em_list">' +
+      S.entries.slice().sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; }).map(function (e) {
+        return '<button class="chip" data-a="emToggle" data-id="' + esc(e.id) + '">' + esc(e.name) + '</button>'; }).join('') + '</div>' +
+      '<div class="card" style="margin-top:12px"><div class="chips"><button class="chip on" id="em_nopw" data-a="emPw" data-v="0">Names only</button><button class="chip" data-a="emPw" data-v="1">Include passwords</button></div>' +
+      '<p class="sub" style="white-space:normal;margin:8px 0 0">Passwords in a shared message are plain text. Only include them if you trust where it goes.</p></div>' +
+      '<div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-a="emSelAll">Select all</button><button class="btn" data-a="emShare">⤴ Share</button></div>';
+  }
   function audit() {
     var groups = {}, weak = [], flagged = {};
     S.entries.forEach(function (e) {
       (groups[e.secret] = groups[e.secret] || []).push(e);
       var r = weakReason(e); if (r) { weak.push({ e: e, why: r }); flagged[e.id] = 1; }
     });
+    var old = S.entries.filter(function (e) { return e.type === 'WEB' && e.changed && Date.now() - e.changed > 365 * 86400000; });
+    old.forEach(function (e) { flagged[e.id] = 1; });
     var reused = Object.keys(groups).map(function (k) { return groups[k]; }).filter(function (g) { return g.length > 1; });
     reused.forEach(function (g) { g.forEach(function (e) { flagged[e.id] = 1; }); });
     var bad = Object.keys(flagged).length, total = S.entries.length;
-    return { reused: reused, weak: weak, bad: bad, total: total, score: total ? Math.round(100 * (total - bad) / total) : 100 };
+    return { reused: reused, weak: weak, old: old, bad: bad, total: total, score: total ? Math.round(100 * (total - bad) / total) : 100 };
   }
   function securityHTML() {
     var a = audit(), ok = a.bad === 0;
@@ -326,6 +435,17 @@
       h += '<div class="gh">Weak (' + a.weak.length + ')</div>';
       a.weak.forEach(function (w) { h += row(w.e, w.why); });
     }
+    if (a.old.length) {
+      h += '<div class="gh">Not changed in over a year (' + a.old.length + ')</div>';
+      a.old.forEach(function (e) { h += row(e, 'Changed ' + Math.floor((Date.now() - e.changed) / 86400000 / 30) + ' months ago'); });
+    }
+    var B = S.breach;
+    h += '<div class="gh">Data breaches</div>';
+    if (B && B.running) h += '<div class="card"><div class="name">Checking…</div><div class="sub" id="bprog">' + B.done + ' / ' + B.total + '</div></div>';
+    else if (B && B.hits) {
+      h += B.hits.length ? B.hits.map(function (x) { return row(x.e, 'Seen in leaks ' + x.n.toLocaleString() + ' times. Change it now.'); }).join('') :
+        '<div class="card"><div class="name">✅ None of your passwords were found in known leaks</div></div>';
+    } else h += '<div class="card"><div class="sub" style="white-space:normal;margin-bottom:10px">Check your website passwords against a list of leaked passwords. Only the first 5 characters of a scrambled (hashed) copy are sent, so the password itself never leaves your phone.</div><button class="btn" data-a="breachCheck">🔎 Check now</button></div>';
     var keep = S.info.historyKeep == null ? 5 : S.info.historyKeep;
     h += '<div class="gh">Password history</div><div class="card"><div class="sub" style="white-space:normal;margin-bottom:10px">When you change a password or PIN, the old one is kept (encrypted) so you can find it if the change goes wrong. Keep the last:</div><div class="chips">' +
       [[0, 'Off'], [3, '3'], [5, '5'], [10, '10']].map(function (o) {
@@ -360,7 +480,7 @@
   function go(screen) {
     S.screen = screen; closeOverlay();
     var mb = document.getElementById('menuBox'); if (mb) mb.remove();
-    var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML, settings: settingsHTML }[screen]();
+    var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML, settings: settingsHTML, trash: trashHTML, log: logHTML, emergency: emergencyHTML }[screen]();
     root.innerHTML = '<div class="screen">' + html + '</div>';
     window.scrollTo(0, 0); a11y(root);
     if (screen === 'vault') {
@@ -386,7 +506,7 @@
   }
   function vaultHTML() {
     var titles = { vault: 'Tools', notes: 'Notes', dates: 'Dates', ids: 'IDs & photos', scan: 'Scan' };
-    var searchable = S.tab === 'vault' || S.tab === 'notes';
+    var searchable = S.tab !== 'scan';
     var navs = [['vault', '🔐', 'Vault'], ['notes', '📝', 'Notes'], ['dates', '🎂', 'Dates'], ['ids', '🪪', 'IDs'], ['scan', '📷', 'Scan']];
     return '<div class="top"><div class="grow"><h1>' + titles[S.tab] + '</h1><div class="muted" id="count"></div></div>' +
       '<button class="circle" data-a="menu">•••</button></div><div id="bannerBox"></div>' +
@@ -424,6 +544,19 @@
   /* ---------- vault list ---------- */
   function renderList() {
     ({ vault: renderVault, notes: renderNotes, dates: renderDates, ids: renderIds, scan: renderScan })[S.tab]();
+    if (S.q && S.tab !== 'scan') addAlso();
+  }
+  function addAlso() {
+    var q = S.q.toLowerCase(), has = function (s) { return String(s || '').toLowerCase().indexOf(q) >= 0; };
+    var c = {
+      vault: S.entries.filter(function (e) { return has(e.name) || has(e.username); }).length,
+      notes: S.notes.filter(function (n) { return has(n.title) || has(n.body); }).length,
+      dates: S.dates.filter(function (d) { return has(d.title); }).length,
+      ids: S.cards.filter(function (x) { return has(x.title) || has(x.note) || has((KINDS[x.kind] || [])[1]); }).length
+    }, L = { vault: '🔐 Vault', notes: '📝 Notes', dates: '🎂 Dates', ids: '🪪 IDs' };
+    var chips = Object.keys(L).filter(function (k) { return k !== S.tab && c[k] > 0; }).map(function (k) {
+      return '<button class="chip" data-a="alsoGo" data-t="' + k + '">' + L[k] + ' (' + c[k] + ')</button>'; }).join('');
+    if (chips) document.getElementById('list').insertAdjacentHTML('beforeend', '<div class="also" style="grid-column:1/-1"><div class="gh">Also found in</div><div class="chips wrap">' + chips + '</div></div>');
   }
   function renderVault() {
     var q = S.q.toLowerCase();
@@ -457,6 +590,7 @@
     var items = S.dates.map(function (d) { var o = nextOcc(d); return { d: d, o: o }; })
       .sort(function (a, b) { return a.o.days - b.o.days; });
     document.getElementById('count').textContent = S.dates.length + ' saved';
+    if (S.q) items = items.filter(function (x) { return (x.d.title || '').toLowerCase().indexOf(S.q.toLowerCase()) >= 0; });
     var lastGroup = '';
     function group(days) { return days === 0 ? 'Today' : days <= 7 ? 'Next 7 days' : days <= 30 ? 'This month' : 'Later'; }
     document.getElementById('list').innerHTML = items.length ? items.map(function (x) {
@@ -482,11 +616,12 @@
   }
   function renderIds() {
     document.getElementById('count').textContent = S.cards.length + ' saved · encrypted';
-    document.getElementById('list').innerHTML = S.cards.length ? S.cards.slice().sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1; }).map(function (c) {
+    var qq = S.q.toLowerCase(), cards = S.cards.filter(function (x) { return !qq || (x.title || '').toLowerCase().indexOf(qq) >= 0 || (x.note || '').toLowerCase().indexOf(qq) >= 0 || ((KINDS[x.kind] || [])[1] || '').toLowerCase().indexOf(qq) >= 0; });
+    document.getElementById('list').innerHTML = cards.length ? cards.slice().sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1; }).map(function (c) {
       var k = KINDS[c.kind] || KINDS.other, n = (c.front ? 1 : 0) + (c.back ? 1 : 0);
       return '<div class="card entry" data-a="viewCard" data-id="' + esc(c.id) + '" style="cursor:pointer"><div class="head"><div class="avatar">' + k[0] + '</div>' +
         '<div class="grow"><div class="name">' + esc(c.title) + '</div><div class="sub">' + k[1] + (n ? ' · ' + n + ' photo' + (n > 1 ? 's' : '') : '') + '</div></div>' + expPill(c) + '</div></div>';
-    }).join('') : empty('🪪', 'No IDs or photos yet', 'Tap Add to keep an ID card or photo, encrypted on this phone.');
+    }).join('') : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('🪪', 'No IDs or photos yet', 'Tap Add to keep an ID card or photo, encrypted on this phone.');
   }
   var scanNames = {};
   function scanLabel(name) { return scanNames[name] || scanTitle(name); }
@@ -524,6 +659,7 @@
     var f = '';
     if (web && e.link) f += field('Portal', esc(e.link), '<button class="btn open-btn" data-a="open"' + id + '>Open &amp; fill</button>');
     if (web) f += field('Username', esc(e.username), '<button class="icon" data-a="copyUser"' + id + '>⧉</button>');
+    if (e.totp) f += field('2FA code', '<span class="totp" data-id="' + esc(e.id) + '" style="font-size:20px;letter-spacing:1px">••• •••</span> <small class="tleft muted"></small>', '<button class="icon" data-a="copyTotp" data-id="' + e.id + '" aria-label="Copy code">⧉</button>');
     f += field(web ? 'Password' : 'PIN', '••••••••', '<button class="icon" data-a="reveal"' + id + '>👁</button><button class="icon" data-a="copySecret"' + id + '>⧉</button>');
     return '<div class="card entry" data-id="' + esc(e.id) + '"><div class="head" data-a="toggle"' + id + '>' +
       '<div class="avatar">' + (web ? '🌐' : '🏦') + '</div><div class="grow"><div class="name">' + esc(e.name) + '</div>' +
@@ -570,6 +706,7 @@
       '<input class="in" id="f_user" placeholder="Username" value="' + esc(e && e.username) + '" autocapitalize="none"></div>' +
       '<div class="pwrow"><input class="in" id="f_secret" type="password" placeholder="' + (t === 'WEB' ? 'Password' : 'Login PIN') + '" value="' + esc(e && e.secret) + '"' +
       (t === 'BANK' ? ' inputmode="numeric"' : '') + '><button class="icon" data-a="toggleSecret" title="Show">👁</button></div>' +
+      '<input class="in" id="f_totp" placeholder="2FA secret or otpauth:// link (optional)" value="' + esc(e && e.totp) + '" autocapitalize="none" autocomplete="off">' +
       '<div id="genBox">' + genPanelHTML(t) + '</div>' + histHTML(e) +
       '<div class="actions">' + (e ? '<button class="btn danger" data-a="del" data-id="' + esc(e.id) + '">Delete</button>' : '') +
       '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button></div>');
@@ -723,10 +860,11 @@
       N.saveNotes(JSON.stringify(S.notes)); closeOverlay(); renderList();
     },
     delNote: function (t) {
-      var before = S.notes.slice();
+      var before = S.notes.slice(), gone = S.notes.filter(function (n) { return n.id === t.dataset.id; })[0];
       S.notes = S.notes.filter(function (n) { return n.id !== t.dataset.id; });
       N.saveNotes(JSON.stringify(S.notes)); closeOverlay(); renderList();
-      toast('Note deleted', { label: 'Undo', fn: function () { S.notes = before; N.saveNotes(JSON.stringify(S.notes)); renderList(); } });
+      var at = gone ? trashAdd('note', gone) : 0;
+      toast('Note deleted', { label: 'Undo', fn: function () { if (at) trashDrop(at); S.notes = before; N.saveNotes(JSON.stringify(S.notes)); renderList(); } });
     },
     editDate: function (t) { dateSheet(S.dates.filter(function (d) { return d.id === t.dataset.id; })[0]); },
     dkind: function (t) {
@@ -744,10 +882,11 @@
       N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList();
     },
     delDate: function (t) {
-      var before = S.dates.slice();
+      var before = S.dates.slice(), gone = S.dates.filter(function (d) { return d.id === t.dataset.id; })[0];
       S.dates = S.dates.filter(function (d) { return d.id !== t.dataset.id; });
       N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList(); updateBadge();
-      toast('Date deleted', { label: 'Undo', fn: function () { S.dates = before; N.saveDates(JSON.stringify(S.dates)); renderList(); updateBadge(); } });
+      var at = gone ? trashAdd('date', gone) : 0;
+      toast('Date deleted', { label: 'Undo', fn: function () { if (at) trashDrop(at); S.dates = before; N.saveDates(JSON.stringify(S.dates)); renderList(); updateBadge(); } });
     },
     goSecurity: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('security'); },
     fixEntry: function (t) { S.tab = 'vault'; go('vault'); var e = find(t.dataset.id); if (e) entrySheet(e); },
@@ -770,13 +909,49 @@
         done: function (pages) { if (N.replaceImage(id, pages[0])) { toast('Photo updated'); refreshSlots(); } } });
     },
     goSettings: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('settings'); },
-    setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); S.info[{ auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent' }[t.dataset.k]] = parseInt(t.dataset.v, 10); applyTheme(); go('settings'); },
+    setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); var sv = parseInt(t.dataset.v, 10), sk = { auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent', secure: 'secure', widget_names: 'widgetNames' }[t.dataset.k];
+      S.info[sk] = (sk === 'secure' || sk === 'widgetNames') ? sv === 1 : sv; applyTheme(); go('settings'); },
     lockNow: function () { N.lockNow(); },
     importPick: function () { N.pickImportFile(); },
     importGo: function () {
       var rows = S.importRows || []; rows.forEach(function (e) { N.upsert(JSON.stringify(e)); });
       S.importRows = null; loadEntries(); closeOverlay(); toast('Imported ' + rows.length + ' logins'); go('settings');
     },
+    goTrash: function () { go('trash'); },
+    goLog: function () { go('log'); },
+    goEmergency: function () { go('emergency'); },
+    trashRestore: function (t) {
+      var at = parseInt(t.dataset.at, 10), x = trashLoad().filter(function (y) { return y.at === at; })[0]; if (!x) return;
+      if (x.k === 'entry') { N.upsert(JSON.stringify(x.d)); loadEntries(); }
+      else if (x.k === 'note') { S.notes = S.notes.filter(function (n) { return n.id !== x.d.id; }).concat([x.d]); N.saveNotes(JSON.stringify(S.notes)); }
+      else { S.dates = S.dates.filter(function (d) { return d.id !== x.d.id; }).concat([x.d]); N.saveDates(JSON.stringify(S.dates)); updateBadge(); }
+      trashDrop(at); go('trash'); toast('Restored');
+    },
+    trashPurge: function (t) {
+      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Sure?'; return; }
+      trashDrop(parseInt(t.dataset.at, 10)); go('trash');
+    },
+    logShare: function () { N.shareText('Tools error log', N.logText()); },
+    logClear: function () { N.clearLog(); go('log'); },
+    breachCheck: function () { runBreach(); },
+    copyTotp: function (t) { var e = find(t.dataset.id); if (e && e.totp) totp(e.totp).then(function (c) { N.copy('2FA code', c, true); }, function () { toast('Invalid 2FA secret'); }); },
+    emToggle: function (t) { t.classList.toggle('on'); },
+    emSelAll: function () { var all = document.querySelectorAll('#em_list .chip'), on = [].every.call(all, function (c) { return c.classList.contains('on'); }); [].forEach.call(all, function (c) { c.classList.toggle('on', !on); }); },
+    emPw: function (t) { [].forEach.call(t.parentNode.children, function (c) { c.classList.toggle('on', c === t); }); },
+    emShare: function () {
+      var ids = [].filter.call(document.querySelectorAll('#em_list .chip.on'), function (c) { return true; }).map(function (c) { return c.dataset.id; });
+      var pw = !!document.querySelector('[data-a=emPw][data-v="1"].on'), note = val('em_note').trim();
+      if (!ids.length && !note) return toast('Choose some accounts or write a note first');
+      var lines = ['Emergency sheet · ' + new Date().toLocaleDateString(), ''];
+      if (note) lines.push(note, '');
+      if (ids.length) lines.push('Accounts:');
+      ids.forEach(function (id) {
+        var e = find(id); if (!e) return;
+        lines.push('• ' + e.name + (e.username ? ' · user: ' + e.username : '') + (e.link ? ' · ' + e.link : '') + (pw ? ' · ' + (e.type === 'WEB' ? 'password: ' : 'PIN: ') + e.secret : ''));
+      });
+      N.shareText('Emergency sheet', lines.join('\n'));
+    },
+    alsoGo: function (t) { S.tab = t.dataset.t; go('vault'); },
     histToggle: function () { document.getElementById('hist').classList.toggle('hidden'); },
     histShow: function (t) { var el = document.getElementById('hv' + t.dataset.i), on = el.dataset.n === '1'; el.textContent = on ? '••••••••' : curEntry.history[t.dataset.i].s; el.dataset.n = on ? '0' : '1'; },
     histCopy: function (t) { N.copy('Old password', curEntry.history[t.dataset.i].s, true); },
@@ -884,20 +1059,24 @@
     save: function (t) {
       var type = t.dataset.t, name = val('f_name').trim(), secret = val('f_secret');
       if (!name || !secret) return toast('Name and ' + (type === 'WEB' ? 'password' : 'PIN') + ' are required');
+      var tsec = totpSecret(val('f_totp'));
+      if (tsec && !b32(tsec).length) return toast('That 2FA secret does not look right');
       var old = t.dataset.id ? find(t.dataset.id) : null, keep = S.info.historyKeep == null ? 5 : S.info.historyKeep;
       var hist = old && old.history ? old.history.slice() : [];
       if (old && old.secret !== secret) hist.unshift({ s: old.secret, t: Date.now() });   // remember the password being replaced
       hist = keep > 0 ? hist.slice(0, keep) : [];
       var e = {
         id: t.dataset.id || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
-        type: type, name: name, secret: secret, history: hist, fav: !!(old && old.fav),
+        type: type, name: name, secret: secret, history: hist, fav: !!(old && old.fav), totp: tsec,
+        changed: (old && old.secret === secret && old.changed) ? old.changed : Date.now(),
         link: type === 'WEB' ? val('f_link').trim() : '', username: type === 'WEB' ? val('f_user').trim() : ''
       };
       N.upsert(JSON.stringify(e)); loadEntries(); closeOverlay(); renderList();
     },
     del: function (t) {
       var gone = find(t.dataset.id); N.remove(t.dataset.id); loadEntries(); closeOverlay(); renderList();
-      toast('Deleted ' + gone.name, { label: 'Undo', fn: function () { N.upsert(JSON.stringify(gone)); loadEntries(); renderList(); } });
+      var at = trashAdd('entry', gone);
+      toast('Deleted ' + gone.name, { label: 'Undo', fn: function () { N.upsert(JSON.stringify(gone)); trashDrop(at); loadEntries(); renderList(); } });
     },
     close: closeOverlay,
     scrim: function (t, ev) { if (ev.target === t) closeOverlay(); },
@@ -974,7 +1153,7 @@
       if (E) { A.edCancel(); return true; }
       if (overlay.innerHTML) { closeOverlay(); return true; }
       var m = document.getElementById('menuBox'); if (m) { m.remove(); return true; }
-      if (S.screen === 'backup' || S.screen === 'security' || S.screen === 'settings') { A.back(); return true; }
+      if (S.screen === 'backup' || S.screen === 'security' || S.screen === 'settings' || S.screen === 'trash' || S.screen === 'log' || S.screen === 'emergency') { A.back(); return true; }
       if (S.screen === 'vault') {
         // step out one level at a time: search -> filter -> other tab -> Vault tab -> (press again to exit)
         if (S.q) { S.q = ''; renderList(); var si = document.getElementById('q'); if (si) si.value = ''; var cl = document.getElementById('clr'); if (cl) cl.classList.add('hidden'); return true; }

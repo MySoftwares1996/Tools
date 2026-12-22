@@ -183,3 +183,5 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
 .sw + #list{margin-top:14px}
 .icon.star:not(.on){filter:grayscale(1);opacity:.45}
+
+.logbox{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--surface);border-radius:16px;padding:12px;max-height:60vh;overflow:auto;-webkit-user-select:text;user-select:text}
