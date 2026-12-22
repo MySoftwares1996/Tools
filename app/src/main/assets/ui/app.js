@@ -124,11 +124,16 @@
     }
     ctx.putImageData(im, 0, 0);
   }
-  function renderTo(img, rot, filter, maxDim) {
+  function renderTo(img, rot, filter, maxDim, crop) {
     var w = img.naturalWidth, h = img.naturalHeight, s = Math.min(1, maxDim / Math.max(w, h)), cw = Math.round(w * s), ch = Math.round(h * s);
     var c = document.createElement('canvas'), swap = rot % 180 !== 0; c.width = swap ? ch : cw; c.height = swap ? cw : ch;
     var x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
     x.translate(c.width / 2, c.height / 2); x.rotate(rot * Math.PI / 180); x.drawImage(img, -cw / 2, -ch / 2, cw, ch);
+    if (crop) {
+      var sx = Math.round(crop.l * c.width), sy = Math.round(crop.t * c.height), sw = Math.max(8, Math.round((crop.r - crop.l) * c.width)), sh = Math.max(8, Math.round((crop.b - crop.t) * c.height));
+      var c2 = document.createElement('canvas'); c2.width = sw; c2.height = sh;
+      c2.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh); c = c2;
+    }
     applyFilter(c, filter); return c;
   }
   function edImg(i) {
@@ -138,36 +143,75 @@
     });
     return E.imgs[i];
   }
+  function cropPlace() {
+    var bx = document.getElementById('cropbox'); if (!bx || !E.box) return;
+    bx.style.left = E.box.l * 100 + '%'; bx.style.top = E.box.t * 100 + '%';
+    bx.style.width = (E.box.r - E.box.l) * 100 + '%'; bx.style.height = (E.box.b - E.box.t) * 100 + '%';
+  }
   function edPreview() {
     var stage = document.getElementById('edStage'); if (!stage) return;
+    var cropping = E.cropMode, myIdx = E.idx;
     edImg(E.idx).then(function (img) {
-      var c = renderTo(img, E.rots[E.idx] || 0, E.filter, 900); stage.innerHTML = ''; stage.appendChild(c);
+      if (!E || E.idx !== myIdx) return;
+      var c = renderTo(img, E.rots[E.idx] || 0, E.filter, 900, cropping ? null : E.crops[E.idx]);
+      stage.innerHTML = '';
+      if (cropping) {
+        var wrap = document.createElement('div'); wrap.className = 'cropwrap'; wrap.id = 'cropwrap'; wrap.appendChild(c);
+        wrap.insertAdjacentHTML('beforeend', '<div class="cropbox" id="cropbox" data-h="move"><i data-h="tl"></i><i data-h="tr"></i><i data-h="bl"></i><i data-h="br"></i></div>');
+        stage.appendChild(wrap); cropPlace();
+      } else stage.appendChild(c);
     }, function () { toast('Could not load the image'); });
     document.getElementById('edPage').textContent = (E.idx + 1) + ' / ' + E.count;
     [].forEach.call(document.querySelectorAll('#edFilters .chip'), function (b) { b.classList.toggle('on', b.dataset.f === E.filter); });
+    var cb = document.getElementById('edCropBtn'); if (cb) cb.textContent = cropping ? '✓ Apply crop' : (E.crops[E.idx] ? '✂ Crop (set)' : '✂ Crop');
+    var rs = document.getElementById('edCropReset'); if (rs) rs.classList.toggle('hidden', !cropping);
   }
   function openEditor(cfg) {
     closeEditor();
-    E = { count: cfg.count || 1, idx: 0, filter: cfg.filter || 'original', rots: [], imgs: [], load: cfg.load, done: cfg.done, cancel: cfg.cancel, busy: false };
+    E = { count: cfg.count || 1, idx: 0, filter: cfg.filter || 'original', rots: [], crops: [], imgs: [], load: cfg.load, done: cfg.done, cancel: cfg.cancel, busy: false, cropMode: false, box: null };
+    if (cfg.defaultCrop) for (var k = 0; k < E.count; k++) E.crops[k] = Object.assign({}, cfg.defaultCrop);
     var d = document.createElement('div'); d.id = 'editor';
     d.innerHTML = '<div class="ed-top"><button class="btn ghost" data-a="edCancel">✕ Cancel</button><b>' + esc(cfg.title) + '</b><button class="btn" data-a="edDone">' + esc(cfg.doneLabel || 'Save') + '</button></div>' +
       '<div class="ed-stage" id="edStage"></div>' +
       '<div class="ed-bar"><div class="chips" id="edFilters">' + FILTERS.map(function (f) { return '<button class="chip" data-a="edFilter" data-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>' +
-      '<div class="ed-row"><button class="btn ghost" data-a="edRot">↻ Rotate</button>' +
+      '<div class="ed-row"><button class="btn ghost" data-a="edRot">↻ Rotate</button><button class="btn ghost" id="edCropBtn" data-a="edCrop">✂ Crop</button><button class="btn ghost hidden" id="edCropReset" data-a="edCropReset">Reset</button>' +
       (E.count > 1 ? '<div class="ed-pager"><button class="icon" data-a="edPrev">‹</button><span id="edPage"></span><button class="icon" data-a="edNext">›</button></div>' : '<span id="edPage" class="hidden"></span>') + '</div></div>';
     document.body.appendChild(d); edPreview();
   }
   function closeEditor() { var d = document.getElementById('editor'); if (d) d.remove(); E = null; }
   function edFinish() {
-    if (!E || E.busy) return; E.busy = true; toast('Applying…');
+    if (!E || E.busy) return; if (E.cropMode) A.edCrop();
+    E.busy = true; toast('Applying…');
     var cfg = E, pages = [], p = Promise.resolve();
     for (var i = 0; i < cfg.count; i++) (function (i) {
       p = p.then(function () { return edImg(i); }).then(function (img) {
-        pages.push(renderTo(img, cfg.rots[i] || 0, cfg.filter, 1800).toDataURL('image/jpeg', 0.88));
+        pages.push(renderTo(img, cfg.rots[i] || 0, cfg.filter, 1800, cfg.crops[i]).toDataURL('image/jpeg', 0.88));
       });
     })(i);
     p.then(function () { closeEditor(); cfg.done(pages); }, function () { cfg.busy = false; toast('Something went wrong'); });
   }
+  /* drag the crop box: corners resize, the inside moves it */
+  document.addEventListener('pointerdown', function (ev) {
+    var h = ev.target.closest && ev.target.closest('[data-h]'), wrap = document.getElementById('cropwrap');
+    if (!h || !wrap || !E || !E.box) return;
+    ev.preventDefault();
+    var mode = h.dataset.h, rc = wrap.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY, b0 = Object.assign({}, E.box), MIN = 0.12;
+    function mv(e) {
+      var dx = (e.clientX - x0) / rc.width, dy = (e.clientY - y0) / rc.height, n = Object.assign({}, b0);
+      if (mode === 'move') {
+        var w = b0.r - b0.l, hh = b0.b - b0.t;
+        n.l = Math.min(Math.max(0, b0.l + dx), 1 - w); n.t = Math.min(Math.max(0, b0.t + dy), 1 - hh); n.r = n.l + w; n.b = n.t + hh;
+      } else {
+        if (mode.indexOf('l') >= 0) n.l = Math.min(Math.max(0, b0.l + dx), b0.r - MIN);
+        if (mode.indexOf('r') >= 0) n.r = Math.max(Math.min(1, b0.r + dx), b0.l + MIN);
+        if (mode.indexOf('t') >= 0) n.t = Math.min(Math.max(0, b0.t + dy), b0.b - MIN);
+        if (mode.indexOf('b') >= 0) n.b = Math.max(Math.min(1, b0.b + dy), b0.t + MIN);
+      }
+      E.box = n; cropPlace();
+    }
+    function up() { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); }
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  });
 
   /* ---------- theme ---------- */
   var ACCENTS = ['#6c7ae0', '#2a9d8f', '#d6647f', '#d98a1f', '#4a9d5b'];
@@ -563,7 +607,7 @@
     return [['front', 'Front'], ['back', 'Back (optional)']].map(function (s) {
       var id = draft[s[0]];
       return '<div class="slot"><small class="muted">' + s[1] + '</small>' + (id ?
-        '<img data-img="' + esc(id) + '" alt=""><div class="genrow" style="justify-content:flex-start"><button class="btn ghost" data-a="filterImg" data-s="' + s[0] + '">🎨 Filter</button>' +
+        '<img data-img="' + esc(id) + '" alt=""><div class="genrow" style="justify-content:flex-start"><button class="btn ghost" data-a="filterImg" data-s="' + s[0] + '">✂ Crop / filter</button>' +
         '<button class="btn ghost" data-a="rmImg" data-s="' + s[0] + '">Remove</button></div>' :
         '<div class="genrow wrapb" style="justify-content:flex-start"><button class="btn" data-a="scanId" data-s="' + s[0] + '">📄 Scan (auto-crop)</button>' +
         '<button class="btn ghost" data-a="pickImg" data-s="' + s[0] + '" data-src="camera">📷 Camera</button>' +
@@ -708,15 +752,21 @@
     goSecurity: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('security'); },
     fixEntry: function (t) { S.tab = 'vault'; go('vault'); var e = find(t.dataset.id); if (e) entrySheet(e); },
     edFilter: function (t) { E.filter = t.dataset.f; edPreview(); },
-    edRot: function () { E.rots[E.idx] = ((E.rots[E.idx] || 0) + 90) % 360; edPreview(); },
-    edPrev: function () { E.idx = (E.idx + E.count - 1) % E.count; edPreview(); },
-    edNext: function () { E.idx = (E.idx + 1) % E.count; edPreview(); },
+    edRot: function () { E.rots[E.idx] = ((E.rots[E.idx] || 0) + 90) % 360; E.crops[E.idx] = null; if (E.cropMode) E.box = { l: 0, t: 0, r: 1, b: 1 }; edPreview(); },
+    edCrop: function () {
+      if (E.cropMode) { var b = E.box; E.crops[E.idx] = (b && (b.l > .005 || b.t > .005 || b.r < .995 || b.b < .995)) ? b : null; E.cropMode = false; E.box = null; }
+      else { E.cropMode = true; E.box = Object.assign({ l: 0, t: 0, r: 1, b: 1 }, E.crops[E.idx] || {}); }
+      edPreview();
+    },
+    edCropReset: function () { E.box = { l: 0, t: 0, r: 1, b: 1 }; cropPlace(); },
+    edPrev: function () { if (E.cropMode) A.edCrop(); E.idx = (E.idx + E.count - 1) % E.count; edPreview(); },
+    edNext: function () { if (E.cropMode) A.edCrop(); E.idx = (E.idx + 1) % E.count; edPreview(); },
     edCancel: function () { var c = E && E.cancel; closeEditor(); if (c) c(); },
     edDone: edFinish,
     scanId: function (t) { N.scanIdPhoto(t.dataset.s); },
     filterImg: function (t) {
       var s = t.dataset.s, id = draft[s];
-      openEditor({ title: 'Filter photo', count: 1, filter: 'original', load: function () { return N.getImage(id); },
+      openEditor({ title: 'Edit photo', count: 1, filter: 'original', load: function () { return N.getImage(id); },
         done: function (pages) { if (N.replaceImage(id, pages[0])) { toast('Photo updated'); refreshSlots(); } } });
     },
     goSettings: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('settings'); },
@@ -904,6 +954,11 @@
         if (!draft) { N.deleteImage(d.id); break; }   // form was closed while picking
         if (draft[d.slot] && draft.added.indexOf(draft[d.slot]) >= 0) { N.deleteImage(draft[d.slot]); draft.added.splice(draft.added.indexOf(draft[d.slot]), 1); }
         draft[d.slot] = d.id; draft.added.push(d.id); refreshSlots(); break;
+      case 'idScanned':
+        openEditor({ title: 'Trim & filter', count: 1, filter: 'original', doneLabel: 'Use photo', defaultCrop: { l: 0.015, t: 0.015, r: 0.985, b: 0.985 },
+          load: function () { return N.scanPage(0); }, cancel: function () { N.discardScan(); },
+          done: function (pages) { N.saveIdPhoto(d.slot, pages[0]); } });
+        break;
       case 'scanPages':
         openEditor({ title: 'Scan · ' + d.count + (d.count === 1 ? ' page' : ' pages'), count: d.count, filter: 'auto', doneLabel: 'Save PDF',
           load: function (i) { return N.scanPage(i); }, cancel: function () { N.discardScan(); },

@@ -134,7 +134,16 @@ class MainActivity : FragmentActivity() {
     private val idScan = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         if (res.resultCode != RESULT_OK) return@registerForActivityResult
         val uri = GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pages?.firstOrNull()?.imageUri ?: return@registerForActivityResult
-        importImage(uri, null)
+        // Open the photo editor first (trim edges / filter) instead of saving straight away.
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    workDir.deleteRecursively()
+                    contentResolver.openInputStream(uri)!!.use { inp -> File(workDir, "page_0.jpg").outputStream().use { inp.copyTo(it) } }
+                }
+                emit("idScanned", JSONObject().put("slot", pendingSlot))
+            } catch (e: Exception) { toast("Could not read the scan: ${e.message}") }
+        }
     }
 
     private fun startScanner(pageLimit: Int, launch: (IntentSenderRequest) -> Unit) {
@@ -428,6 +437,18 @@ class MainActivity : FragmentActivity() {
                     emit("scans", JSONObject().put("message", "Saved ${name}"))
                 } catch (e: Exception) { toast("Could not build the PDF: ${e.message}") }
             }
+        }
+        /** Saves an edited ID photo (data URL) encrypted into the pending slot. */
+        @JavascriptInterface fun saveIdPhoto(slot: String, url: String) {
+            if (!unlocked) return
+            try {
+                val bytes = Base64.decode(url.substringAfter("base64,"), Base64.NO_WRAP)
+                require(bytes.size in 1..4_000_000) { "bad image" }
+                val f = File(File(cacheDir, "camera").apply { mkdirs() }, "id-${System.currentTimeMillis()}.jpg").also { it.writeBytes(bytes) }
+                pendingSlot = slot
+                importImage(Uri.fromFile(f), f)
+                workDir.deleteRecursively()
+            } catch (e: Exception) { toast("Could not save the photo: ${e.message}") }
         }
         @JavascriptInterface fun discardScan() { workDir.deleteRecursively() }
         /** Replaces a stored photo with an edited (filtered/rotated) version. */
