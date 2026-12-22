@@ -449,10 +449,10 @@ class MainActivity : FragmentActivity() {
                     val bytes = withContext(Dispatchers.Default) {
                         Backup.encrypt(Backup.buildPayload(this@MainActivity, synchronized(entries) { entries.toList() }), password)
                     }
-                    withContext(Dispatchers.IO) { Backup.writeToFolder(this@MainActivity, tree, bytes) }
+                    val savedAs = withContext(Dispatchers.IO) { Backup.writeToFolder(this@MainActivity, tree, bytes) }
                     val now = System.currentTimeMillis()
                     prefs.edit().putLong("last_backup", now).apply()
-                    r.put("message", "Backup saved to ${folderName ?: "folder"}").put("lastBackup", now)
+                    r.put("message", "Backup saved to ${folderName ?: "folder"}" + (if (savedAs != Backup.FILE_NAME) " as $savedAs" else "")).put("lastBackup", now)
                 } catch (e: Exception) { r.put("message", "Backup failed: ${e.message}") }
                 emit("backup", r)
             }

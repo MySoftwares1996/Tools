@@ -63,16 +63,27 @@ object Backup {
 
     fun folderName(ctx: Context, tree: Uri): String? = DocumentFile.fromTreeUri(ctx, tree)?.name
 
-    @Synchronized fun writeToFolder(ctx: Context, tree: Uri, bytes: ByteArray) {
+    /** Returns the name the backup ended up with (normally [FILE_NAME]). */
+    @Synchronized fun writeToFolder(ctx: Context, tree: Uri, bytes: ByteArray): String {
         val dir = DocumentFile.fromTreeUri(ctx, tree) ?: error("Backup folder not available")
         // Write a new file first and only then replace the old backup, so a failure never loses the last good one.
         val tmpName = "$FILE_NAME.new"
         dir.findFile(tmpName)?.delete()
         val tmp = dir.createFile("application/octet-stream", tmpName) ?: error("Could not create file in folder")
-        ctx.contentResolver.openOutputStream(tmp.uri, "wt")!!.use { it.write(bytes) }
-        check(tmp.length() == bytes.size.toLong()) { "Backup file was not written completely" }
+        try {
+            ctx.contentResolver.openOutputStream(tmp.uri, "wt")!!.use { it.write(bytes); it.flush() }
+            // Google Drive reports a size of 0 until it has synced, so DocumentFile.length() cannot be trusted.
+            // Read the file back instead; if the provider can't be read back, accept the write.
+            val back = try { ctx.contentResolver.openInputStream(tmp.uri)?.use { countBytes(it) } } catch (e: Exception) { null }
+            if (back != null && back > 0 && back != bytes.size.toLong()) error("Backup file was not written completely")
+        } catch (e: Exception) { tmp.delete(); throw e }
         dir.findFile(FILE_NAME)?.delete()
-        if (!tmp.renameTo(FILE_NAME)) error("Saved as $tmpName (could not rename it)")
+        return if (tmp.renameTo(FILE_NAME)) FILE_NAME else tmpName
+    }
+
+    private fun countBytes(i: java.io.InputStream): Long {
+        val buf = ByteArray(65536); var n = 0L
+        while (true) { val r = i.read(buf); if (r < 0) return n; n += r }
     }
 
     fun read(ctx: Context, uri: Uri): ByteArray {
