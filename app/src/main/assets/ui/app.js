@@ -391,7 +391,7 @@
       bigCard('🔳', 'QR / barcode', 'Scan a code with the camera.', 'scanQr') +
       bigCard('📄', 'Scan document', 'Scan paper into a PDF with automatic edge detection.', 'scanDoc') + qr +
       (scans.length ? '<h3 style="font-weight:500;margin:22px 4px 10px">Saved scans</h3>' + scans.map(function (f) {
-        return '<div class="card entry"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanTitle(f.name)) + '</div>' +
+        return '<div class="card entry" data-a="openScan" data-n="' + esc(f.name) + '" style="cursor:pointer"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanTitle(f.name)) + '</div>' +
           '<div class="sub">' + Math.max(1, Math.round(f.size / 1024)) + ' KB · ' + esc(f.name) + '</div></div>' +
           '<button class="icon" data-a="shareScan" data-n="' + esc(f.name) + '">⤴</button>' +
           '<button class="icon" data-a="delScan" data-n="' + esc(f.name) + '">🗑</button></div></div>';
@@ -514,9 +514,35 @@
         '<button class="icon" data-a="revealNum" data-id="' + esc(c.id) + '">👁</button><button class="icon" data-a="copyNum" data-id="' + esc(c.id) + '">⧉</button>') : '') +
       (c.note ? '<p class="muted">' + esc(c.note) + '</p>' : '') +
       ['front', 'back'].filter(function (s) { return c[s]; }).map(function (s) {
-        return '<div class="slot"><img data-img="' + esc(c[s]) + '" alt=""><button class="btn ghost" data-a="shareImg" data-f="' + esc(c[s]) + '">Share photo</button></div>'; }).join('') +
+        return '<div class="slot"><img data-img="' + esc(c[s]) + '" alt="" data-a="viewImg" data-f="' + esc(c[s]) + '" style="cursor:zoom-in"><button class="btn ghost" data-a="viewImg" data-f="' + esc(c[s]) + '">🔍 Open</button><button class="btn ghost" data-a="shareImg" data-f="' + esc(c[s]) + '">Share photo</button></div>'; }).join('') +
       '<div class="actions"><button class="btn ghost" data-a="close">Close</button><button class="btn" data-a="editCard" data-id="' + esc(c.id) + '">Edit</button></div>');
     loadImgs(overlay);
+  }
+  /* ---------- viewers: scans (PDF pages) and full-size ID photos ---------- */
+  function openViewer(title, bodyHTML, actionsHTML) {
+    closeViewer();
+    var d = document.createElement('div'); d.id = 'viewer';
+    d.innerHTML = '<div class="ed-top"><button class="btn ghost" data-a="viewClose">← Back</button><b>' + esc(title) + '</b><span></span></div>' +
+      '<div class="vw-body" id="vwBody">' + bodyHTML + '</div>' + (actionsHTML ? '<div class="ed-bar"><div class="ed-row">' + actionsHTML + '</div></div>' : '');
+    document.body.appendChild(d); return d;
+  }
+  function closeViewer() { var d = document.getElementById('viewer'); if (d) d.remove(); }
+  function showScan(name) {
+    var n = N.scanPageCount(name);
+    var d = openViewer(scanTitle(name), n ? '<p class="muted" style="text-align:center">Loading…</p>' : '<p class="muted" style="text-align:center;padding:30px">Could not read this PDF.</p>',
+      '<button class="btn ghost" data-a="shareScan" data-n="' + esc(name) + '">⤴ Share</button><button class="btn" data-a="openScanExt" data-n="' + esc(name) + '">Open in another app</button>');
+    if (!n) return;
+    var body = document.getElementById('vwBody'), i = 0; body.innerHTML = '';
+    (function next() {
+      if (i >= n || !document.getElementById('viewer')) return;
+      var im = new Image(); im.className = 'vw-page'; im.alt = 'Page ' + (i + 1); im.src = N.scanPreview(name, i); body.appendChild(im); i++;
+      setTimeout(next, 30);
+    })();
+  }
+  function showPhoto(id) {
+    var src = N.getImage(id);
+    openViewer('Photo', src ? '<img class="vw-photo" src="' + src + '" alt="Photo" data-a="vwZoom">' : '<p class="muted" style="text-align:center;padding:30px">Could not open this photo.</p>',
+      '<span class="muted">Tap the photo to zoom</span><button class="btn ghost" data-a="shareImg" data-f="' + esc(id) + '">⤴ Share</button>');
   }
   var curEntry = null;
   function histHTML(e) {
@@ -617,6 +643,11 @@
     histCopy: function (t) { N.copy('Old password', curEntry.history[t.dataset.i].s, true); },
     histUse: function (t) { var f = document.getElementById('f_secret'); f.value = curEntry.history[t.dataset.i].s; f.type = 'text'; showStrength(); toast('Old password filled in. Save to keep it.'); },
     histKeep: function (t) { var n = parseInt(t.dataset.n, 10); N.setHistoryKeep(n); S.info.historyKeep = n; go('security'); toast(n ? 'Keeping the last ' + n + ' passwords' : 'Password history is off'); },
+    openScan: function (t) { showScan(t.dataset.n); },
+    openScanExt: function (t) { N.openScan(t.dataset.n); },
+    viewClose: closeViewer,
+    vwZoom: function (t) { t.classList.toggle('zoom'); },
+    viewImg: function (t) { showPhoto(t.dataset.f); },
     clearQ: function () { S.q = ''; var q = document.getElementById('q'); q.value = ''; document.getElementById('clr').classList.add('hidden'); renderList(); q.focus(); },
     toggleSecret: function () { var f = document.getElementById('f_secret'); f.type = f.type === 'password' ? 'text' : 'password'; },
     gopt: function (t) {
@@ -784,6 +815,7 @@
   };
   window.Tools = {
     back: function () {
+      if (document.getElementById('viewer')) { closeViewer(); return true; }
       if (E) { A.edCancel(); return true; }
       if (overlay.innerHTML) { closeOverlay(); return true; }
       var m = document.getElementById('menuBox'); if (m) { m.remove(); return true; }

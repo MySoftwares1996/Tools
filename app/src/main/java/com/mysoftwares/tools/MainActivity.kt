@@ -444,6 +444,39 @@ class MainActivity : FragmentActivity() {
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Save or share"))
             }
         }
+        /** Renders page [i] of a saved scan so it can be viewed inside the app (no PDF app needed). Returns "" if it fails. */
+        @JavascriptInterface fun scanPreview(name: String, i: Int): String {
+            val f = scanFile(name) ?: return ""
+            return try {
+                android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    android.graphics.pdf.PdfRenderer(pfd).use { r ->
+                        if (i < 0 || i >= r.pageCount) return ""
+                        r.openPage(i).use { p ->
+                            val w = 1100; val h = maxOf(1, Math.round(w.toFloat() * p.height / p.width))
+                            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(android.graphics.Color.WHITE)
+                            p.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val out = java.io.ByteArrayOutputStream(); bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out); bmp.recycle()
+                            "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                        }
+                    }
+                }
+            } catch (e: Exception) { "" }
+        }
+        @JavascriptInterface fun scanPageCount(name: String): Int {
+            val f = scanFile(name) ?: return 0
+            return try { android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { android.graphics.pdf.PdfRenderer(it).use { r -> r.pageCount } } } catch (e: Exception) { 0 }
+        }
+        /** Opens the PDF in whatever PDF app is installed. */
+        @JavascriptInterface fun openScan(name: String) {
+            val f = scanFile(name) ?: return
+            runOnUiThread {
+                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                } catch (e: Exception) { toast("No PDF app found. Use the in-app viewer or Share.") }
+            }
+        }
         @JavascriptInterface fun deleteScan(name: String) { scanFile(name)?.delete() }
 
         @JavascriptInterface fun state(): String = stateJson().toString()
