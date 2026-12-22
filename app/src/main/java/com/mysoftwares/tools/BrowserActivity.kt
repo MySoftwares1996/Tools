@@ -11,6 +11,9 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -39,6 +42,7 @@ class BrowserActivity : FragmentActivity() {
     private val startUrl = Autofill.url
     private var desktop = false
     private lateinit var mobileUa: String
+    private var viewportScript: ScriptHandler? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,6 +84,7 @@ class BrowserActivity : FragmentActivity() {
                 }
                 override fun onPageFinished(v: WebView, url: String) {
                     title.text = Uri.parse(url).host
+                    if (desktop) v.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)   // for devices without document-start scripts
                     if (url.startsWith("https://") && sameSite(Uri.parse(url).host, Uri.parse(startUrl).host)) inject()
                 }
             }
@@ -100,11 +105,17 @@ class BrowserActivity : FragmentActivity() {
         val st = web.settings
         if (desktop) {
             val chrome = Regex("Chrome/([\\d.]+)").find(mobileUa)?.groupValues?.get(1) ?: "120.0.0.0"
-            st.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36"
+            // Windows Chrome is the user agent sites and banks accept most widely.
+            st.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36"
             st.useWideViewPort = true; st.loadWithOverviewMode = true
+            st.setSupportZoom(true); st.builtInZoomControls = true; st.displayZoomControls = false
+            // Force a desktop-width layout even when the page asks for width=device-width, and allow pinch zoom.
+            if (viewportScript == null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+                viewportScript = WebViewCompat.addDocumentStartJavaScript(web, DESKTOP_VIEWPORT_JS, setOf("*"))
         } else {
             st.userAgentString = mobileUa
             st.useWideViewPort = false; st.loadWithOverviewMode = false
+            viewportScript?.remove(); viewportScript = null
         }
         button.text = if (desktop) "📱 Mobile" else "🖥 Desktop"
     }
@@ -126,6 +137,18 @@ class BrowserActivity : FragmentActivity() {
     }
 
     private companion object {
+        const val DESKTOP_VIEWPORT_JS = """(function(){
+  if (window.__desk) return; window.__desk = 1;
+  var C = 'width=1280, minimum-scale=0.1, maximum-scale=5, user-scalable=yes', q = false;
+  function fix() {
+    q = false; var m = document.querySelector('meta[name=viewport]');
+    if (!m) { m = document.createElement('meta'); m.name = 'viewport'; (document.head || document.documentElement).appendChild(m); }
+    if (m.content !== C) m.content = C;
+  }
+  fix();
+  new MutationObserver(function () { if (!q) { q = true; setTimeout(fix, 0); } })
+    .observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['content', 'name']});
+})();"""
         /** Fills the visible login fields; keeps watching ~20s so multi-step and script-built forms work. */
         const val FILL_JS = """function(u, p) {
   function vis(e) { var r = e.getBoundingClientRect(), s = getComputedStyle(e);
