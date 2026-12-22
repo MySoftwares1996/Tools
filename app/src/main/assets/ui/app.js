@@ -134,7 +134,7 @@
     return '<div style="height:40px"></div><h1 style="font-size:42px">Welcome 👋</h1>' +
       '<p class="muted" style="font-size:20px;line-height:1.5;margin:20px 0 32px">Your passwords and PINs, encrypted on this phone. How would you like to begin?</p>' +
       bigCard('✨', 'Start fresh', 'New vault: add your website logins and banking PINs.', 'startFresh') +
-      bigCard('♻️', 'Restore from backup', 'Pick your backup file (e.g. tools-backup.tlb on Google Drive) and enter its backup password. Every saved login and PIN comes back.', 'restorePick') +
+      bigCard('♻️', 'Restore from backup', 'Pick your backup file (e.g. Tools-Backup_2026-12-22_07-55-25.tlb on Google Drive) and enter its backup password. Every saved login and PIN comes back.', 'restorePick') +
       '<p class="muted" style="margin-top:20px">Backups are encrypted with the password you set when you made them.</p>';
   }
   function vaultHTML() {
@@ -158,7 +158,7 @@
       '<p class="muted" style="font-size:18px;margin:10px 0 24px">' + S.entries.length + ' saved item' + (S.entries.length === 1 ? '' : 's') + '</p>' +
       bigCard('📁', 'Backup folder', (i.folderName ? 'Saving to: ' + esc(i.folderName) : 'No folder chosen yet.') +
         '\nTap to choose. In the picker open the ☰ menu, select Google Drive, then pick or create a folder.', 'chooseFolder') +
-      bigCard('☁️', 'Back up now', (i.folderName ? 'Saves an encrypted tools-backup.tlb into that folder.' : 'Choose a folder first.') + esc(last), 'backupNow') +
+      bigCard('☁️', 'Back up now', (i.folderName ? 'Saves an encrypted file named Tools-Backup_date_time.tlb into that folder (the newest 10 are kept).' : 'Choose a folder first.') + esc(last), 'backupNow') +
       autoCard(i) +
       bigCard('♻️', 'Restore from backup', 'Pick a backup file. Items are merged into your vault; nothing is deleted.', 'restorePick');
   }

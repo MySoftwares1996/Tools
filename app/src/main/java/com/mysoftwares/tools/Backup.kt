@@ -8,6 +8,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -20,7 +23,7 @@ import javax.crypto.spec.SecretKeySpec
  * The folder is chosen with Android's folder picker; pick "Google Drive" in its side menu.
  */
 object Backup {
-    const val FILE_NAME = "tools-backup.tlb"
+    private val BACKUP_NAME = Regex("^Tools-Backup_\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}( \\(\\d+\\))?\\.tlb$")
     private val MAGIC = "TLB1".toByteArray()
 
     private fun key(password: String, salt: ByteArray): SecretKeySpec {
@@ -63,22 +66,26 @@ object Backup {
 
     fun folderName(ctx: Context, tree: Uri): String? = DocumentFile.fromTreeUri(ctx, tree)?.name
 
-    /** Returns the name the backup ended up with (normally [FILE_NAME]). */
+    /**
+     * Saves a new file named like Tools-Backup_2026-12-22_07-55-25.tlb, then keeps only the newest
+     * [Config.BACKUP_KEEP] of them. Returns the file name. Older backups are never touched by a failed write.
+     */
     @Synchronized fun writeToFolder(ctx: Context, tree: Uri, bytes: ByteArray): String {
         val dir = DocumentFile.fromTreeUri(ctx, tree) ?: error("Backup folder not available")
-        // Write a new file first and only then replace the old backup, so a failure never loses the last good one.
-        val tmpName = "$FILE_NAME.new"
-        dir.findFile(tmpName)?.delete()
-        val tmp = dir.createFile("application/octet-stream", tmpName) ?: error("Could not create file in folder")
+        val name = "Tools-Backup_" + SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date()) + ".tlb"
+        val file = dir.createFile("application/octet-stream", name) ?: error("Could not create file in folder")
         try {
-            ctx.contentResolver.openOutputStream(tmp.uri, "wt")!!.use { it.write(bytes); it.flush() }
+            ctx.contentResolver.openOutputStream(file.uri, "wt")!!.use { it.write(bytes); it.flush() }
             // Google Drive reports a size of 0 until it has synced, so DocumentFile.length() cannot be trusted.
             // Read the file back instead; if the provider can't be read back, accept the write.
-            val back = try { ctx.contentResolver.openInputStream(tmp.uri)?.use { countBytes(it) } } catch (e: Exception) { null }
+            val back = try { ctx.contentResolver.openInputStream(file.uri)?.use { countBytes(it) } } catch (e: Exception) { null }
             if (back != null && back > 0 && back != bytes.size.toLong()) error("Backup file was not written completely")
-        } catch (e: Exception) { tmp.delete(); throw e }
-        dir.findFile(FILE_NAME)?.delete()
-        return if (tmp.renameTo(FILE_NAME)) FILE_NAME else tmpName
+        } catch (e: Exception) { file.delete(); throw e }
+        try {
+            dir.listFiles().filter { it.name?.let(BACKUP_NAME::matches) == true }
+                .sortedByDescending { it.name }.drop(Config.BACKUP_KEEP).forEach { it.delete() }
+        } catch (e: Exception) { /* cleanup is best effort */ }
+        return file.name ?: name
     }
 
     private fun countBytes(i: java.io.InputStream): Long {
