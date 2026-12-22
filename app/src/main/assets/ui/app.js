@@ -1052,9 +1052,9 @@
       if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Sure?'; return; }
       N.deleteScan(t.dataset.n); renderList();
     },
-    copyUser: function (t) { var e = find(t.dataset.id); N.copy('Username', e.username || '', false); },
-    copySecret: function (t) { var e = find(t.dataset.id); N.copy(e.type === 'WEB' ? 'Password' : 'PIN', e.secret, true); },
-    open: function (t) { var e = find(t.dataset.id); if (N.openLogin) N.openLogin(e.id); else N.openUrl(e.link); },
+    copyUser: function (t) { var e = find(t.dataset.id); if (e) N.copy('Username', e.username || '', false); },
+    copySecret: function (t) { var e = find(t.dataset.id); if (e) N.copy(e.type === 'WEB' ? 'Password' : 'PIN', e.secret, true); },
+    open: function (t) { var e = find(t.dataset.id); if (!e) return; if (N.openLogin) N.openLogin(e.id); else N.openUrl(e.link); },
     reveal: function (t) {
       var e = find(t.dataset.id), val = t.closest('.field').querySelector('.val');
       var shown = val.dataset.shown === '1';
@@ -1096,7 +1096,8 @@
       N.upsert(JSON.stringify(e)); loadEntries(); closeOverlay(); renderList();
     },
     del: function (t) {
-      var gone = find(t.dataset.id); N.remove(t.dataset.id); loadEntries(); closeOverlay(); renderList();
+      var gone = find(t.dataset.id); if (!gone) return closeOverlay();
+      N.remove(t.dataset.id); loadEntries(); closeOverlay(); renderList();
       var at = trashAdd('entry', gone);
       toast('Deleted ' + gone.name, { label: 'Undo', fn: function () { N.upsert(JSON.stringify(gone)); trashDrop(at); loadEntries(); renderList(); } });
     },
@@ -1155,11 +1156,6 @@
         if (!draft) { N.deleteImage(d.id); break; }   // form was closed while picking
         if (draft[d.slot] && draft.added.indexOf(draft[d.slot]) >= 0) { N.deleteImage(draft[d.slot]); draft.added.splice(draft.added.indexOf(draft[d.slot]), 1); }
         draft[d.slot] = d.id; draft.added.push(d.id); refreshSlots(); break;
-      case 'idScanned':
-        openEditor({ title: 'Trim & filter', count: 1, filter: 'original', doneLabel: 'Use photo', defaultCrop: { l: 0.015, t: 0.015, r: 0.985, b: 0.985 },
-          load: function () { return N.scanPage(0); }, cancel: function () { N.discardScan(); },
-          done: function (pages) { N.saveIdPhoto(d.slot, pages[0]); } });
-        break;
       case 'scanPages':
         openEditor({ title: 'Scan · ' + d.count + (d.count === 1 ? ' page' : ' pages'), count: d.count, filter: 'auto', doneLabel: 'Save PDF',
           load: function (i) { return N.scanPage(i); }, cancel: function () { N.discardScan(); },

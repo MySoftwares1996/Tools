@@ -478,18 +478,6 @@ class MainActivity : FragmentActivity() {
                 } catch (e: Exception) { toast("Could not build the PDF: ${e.message}") }
             }
         }
-        /** Saves an edited ID photo (data URL) encrypted into the pending slot. */
-        @JavascriptInterface fun saveIdPhoto(slot: String, url: String) {
-            if (!unlocked) return
-            try {
-                val bytes = Base64.decode(url.substringAfter("base64,"), Base64.NO_WRAP)
-                require(bytes.size in 1..4_000_000) { "bad image" }
-                val f = File(File(cacheDir, "camera").apply { mkdirs() }, "id-${System.currentTimeMillis()}.jpg").also { it.writeBytes(bytes) }
-                pendingSlot = slot
-                importImage(Uri.fromFile(f), f)
-                workDir.deleteRecursively()
-            } catch (e: Exception) { toast("Could not save the photo: ${e.message}") }
-        }
         @JavascriptInterface fun discardScan() { workDir.deleteRecursively() }
         /** Replaces a stored photo with an edited (filtered/rotated) version. */
         @JavascriptInterface fun replaceImage(id: String, url: String): Boolean {

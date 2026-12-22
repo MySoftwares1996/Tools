@@ -48,6 +48,8 @@ class BrowserActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (startUrl.isEmpty()) { finish(); return }
+        // honour the "Block screenshots" setting here too (banking pages)
+        if (getSharedPreferences(Config.PREFS, MODE_PRIVATE).getBoolean("secure", false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
