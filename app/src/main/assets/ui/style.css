@@ -185,3 +185,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .icon.star:not(.on){filter:grayscale(1);opacity:.45}
 
 .logbox{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--surface);border-radius:16px;padding:12px;max-height:60vh;overflow:auto;-webkit-user-select:text;user-select:text}
+
+.avatar.letter{font-weight:600;font-size:19px}.chip small{opacity:.6;margin-left:2px}.sortchip{margin-left:auto;flex:none}
+#chips{flex-wrap:wrap;overflow:visible}

@@ -176,6 +176,7 @@ class MainActivity : FragmentActivity() {
         UiUpdater.dropStale(this)
         Reminders.schedule(this)
         File(cacheDir, "share").deleteRecursively(); File(cacheDir, "camera").deleteRecursively(); File(cacheDir, "scanwork").deleteRecursively(); wipeTemp()
+        File(cacheDir, "updates").deleteRecursively()   // the downloaded APK is no longer needed once the app starts
         AppLog.install(this); applySecure()   // no decrypted leftovers
 
         val uiDir = UiUpdater.dir(this)
@@ -227,10 +228,20 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         // Re-lock if the app was in the background for more than 30 seconds.
         val lockSec = prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())
-        if (unlocked && lockSec > 0 && System.currentTimeMillis() - lockedAt > lockSec * 1000L) {
+        // Coming back from a screen Tools opened itself (scanner, camera, file picker, share sheet) gets a longer grace
+        // period, so taking a photo or adjusting a scan doesn't lock the app and lose that work.
+        val limitMs = if (leftForOwnScreen) maxOf(lockSec * 1000L, 180_000L) else lockSec * 1000L
+        leftForOwnScreen = false
+        if (unlocked && lockSec > 0 && System.currentTimeMillis() - lockedAt > limitMs) {
             unlocked = false; synchronized(entries) { entries.clear() }; emit("locked", JSONObject())
         }
         if (!unlocked) authenticate()
+    }
+
+    @Volatile private var leftForOwnScreen = false
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) { leftForOwnScreen = true; super.startActivityForResult(intent, requestCode, options) }
+    override fun startIntentSenderForResult(intent: android.content.IntentSender, requestCode: Int, fillInIntent: Intent?, flagsMask: Int, flagsValues: Int, extraFlags: Int, options: Bundle?) {
+        leftForOwnScreen = true; super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options)
     }
 
     override fun onStop() { super.onStop(); lockedAt = System.currentTimeMillis(); wipeTemp() }
@@ -622,9 +633,9 @@ class MainActivity : FragmentActivity() {
             else if (key == "text_zoom") { prefs.edit().putInt(key, v).apply(); runOnUiThread { web.settings.textZoom = v } }
             else prefs.edit().putInt(key, v).apply()
         }
-        @JavascriptInterface fun scanTitles(): String = prefs.getString("scan_titles", "{}") ?: "{}"
+        @JavascriptInterface fun scanTitles(): String = if (!unlocked) "{}" else prefs.getString("scan_titles", "{}") ?: "{}"
         @JavascriptInterface fun renameScan(name: String, title: String) = safe {
-            if (scanFile(name) == null) return@safe
+            if (!unlocked || scanFile(name) == null) return@safe
             val o = JSONObject(prefs.getString("scan_titles", "{}") ?: "{}")
             val t = title.trim().take(80)
             if (t.isEmpty()) o.remove(name) else o.put(name, t)
@@ -695,6 +706,16 @@ class MainActivity : FragmentActivity() {
                             m.keys().forEach { id ->
                                 if (MEDIA_ID.matches(id)) cardsStore.saveBytes(File(mediaDir, "$id.enc"), Base64.decode(m.getString(id), Base64.NO_WRAP))
                             }
+                        }
+                        root.optJSONObject("scans")?.let { sc ->
+                            sc.keys().forEach { n ->
+                                if (Regex("^[A-Za-z0-9._-]+\\.pdf$").matches(n)) scanStore.saveBytes(File(scansDir, "$n.enc"), Base64.decode(sc.getString(n), Base64.NO_WRAP))
+                            }
+                        }
+                        root.optJSONObject("scanTitles")?.let { st ->
+                            val cur = JSONObject(prefs.getString("scan_titles", "{}") ?: "{}")
+                            st.keys().forEach { k -> cur.put(k, st.getString(k)) }
+                            prefs.edit().putString("scan_titles", cur.toString()).apply()
                         }
                         synchronized(entries) {
                             list.forEach { e ->

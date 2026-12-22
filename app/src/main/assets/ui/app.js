@@ -5,7 +5,7 @@
   var overlay = document.getElementById('overlay');
   var toastEl = document.getElementById('toast');
 
-  var S = { screen: 'lock', tab: 'vault', cards: [], notes: [], dates: [], qr: null, entries: [], filter: 'all', q: '', info: {}, banner: null, checked: false };
+  var S = { sort: 'az', screen: 'lock', tab: 'vault', cards: [], notes: [], dates: [], qr: null, entries: [], filter: 'all', q: '', info: {}, banner: null, checked: false };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -565,14 +565,19 @@
     var shown = S.entries.filter(function (e) {
       return (S.filter === 'all' || (S.filter === 'FAV' ? e.fav : e.type === S.filter)) &&
         (!q || e.name.toLowerCase().indexOf(q) >= 0 || (e.username || '').toLowerCase().indexOf(q) >= 0);
-    }).sort(function (a, b) { return (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1); });
+    }).sort(function (a, b) {
+      var byName = a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+      return (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (S.sort === 'new' ? ((b.changed || 0) - (a.changed || 0)) || byName : byName);
+    });
     var bad = audit().bad;
     document.getElementById('count').innerHTML = S.entries.length + ' saved' + (bad ? ' · <a class="fixpill" data-a="goSecurity">⚠ ' + bad + ' to fix</a>' : '');
+    var cnt = { all: S.entries.length, FAV: S.entries.filter(function (e) { return e.fav; }).length,
+      WEB: S.entries.filter(function (e) { return e.type === 'WEB'; }).length, BANK: S.entries.filter(function (e) { return e.type === 'BANK'; }).length };
     document.getElementById('chips').innerHTML = [['all', 'All'], ['FAV', '★ Favourites'], ['WEB', 'Websites'], ['BANK', 'Banking']].map(function (c) {
-      return '<button class="chip' + (S.filter === c[0] ? ' on' : '') + '" data-a="filter" data-f="' + c[0] + '">' + c[1] + '</button>';
-    }).join('');
+      return '<button class="chip' + (S.filter === c[0] ? ' on' : '') + '" data-a="filter" data-f="' + c[0] + '">' + c[1] + (cnt[c[0]] ? ' <small>' + cnt[c[0]] + '</small>' : '') + '</button>';
+    }).join('') + '<button class="chip sortchip" data-a="toggleSort">↕ ' + (S.sort === 'new' ? 'Newest' : 'A–Z') + '</button>';
     document.getElementById('list').innerHTML = shown.length ? shown.map(cardHTML).join('') :
-      '<div class="empty"><div class="big-emoji">🔐</div><p style="font-size:20px;margin:12px 0 4px">Nothing here yet</p><p class="muted" style="margin:0">Tap Add to save a login or PIN</p></div>';
+      ((S.q || S.filter !== 'all') && S.entries.length ? empty('🔍', 'No matches', 'Try a different word or filter') : empty('🔐', 'Nothing here yet', 'Tap Add to save a login or PIN'));
   }
   function empty(emoji, t1, t2) {
     return '<div class="empty"><div class="big-emoji">' + emoji + '</div><p style="font-size:20px;margin:12px 0 4px">' + t1 + '</p><p class="muted" style="margin:0">' + t2 + '</p></div>';
@@ -656,6 +661,12 @@
   function field(label, value, btns) {
     return '<div class="field"><div class="v"><small>' + label + '</small><div class="val">' + value + '</div></div>' + btns + '</div>';
   }
+  function avatarHTML(e) {
+    if (e.type !== 'WEB') return '<div class="avatar">🏦</div>';
+    var h = 0, n = e.name || '?'; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) % 360;
+    var ch = (n.replace(/[^A-Za-z0-9\u0900-\u0DFF]/g, '')[0] || '🌐').toUpperCase();
+    return '<div class="avatar letter" style="background:hsla(' + h + ',70%,60%,.22);color:hsl(' + h + ',55%,48%)">' + esc(ch) + '</div>';
+  }
   function cardHTML(e) {
     var web = e.type === 'WEB', id = ' data-id="' + esc(e.id) + '"';
     var f = '';
@@ -664,7 +675,7 @@
     if (e.totp) f += field('2FA code', '<span class="totp" data-id="' + esc(e.id) + '" style="font-size:20px;letter-spacing:1px">••• •••</span> <small class="tleft muted"></small>', '<button class="icon" data-a="copyTotp" data-id="' + e.id + '" aria-label="Copy code">⧉</button>');
     f += field(web ? 'Password' : 'PIN', '••••••••', '<button class="icon" data-a="reveal"' + id + '>👁</button><button class="icon" data-a="copySecret"' + id + '>⧉</button>');
     return '<div class="card entry" data-id="' + esc(e.id) + '"><div class="head" data-a="toggle"' + id + '>' +
-      '<div class="avatar">' + (web ? '🌐' : '🏦') + '</div><div class="grow"><div class="name">' + esc(e.name) + '</div>' +
+      avatarHTML(e) + '<div class="grow"><div class="name">' + esc(e.name) + '</div>' +
       '<div class="sub">' + (web ? esc(e.username || 'Website') : 'Login PIN') + '</div></div>' +
       '<button class="icon star' + (e.fav ? ' on' : '') + '" data-a="fav"' + id + ' aria-label="Favourite">' + (e.fav ? '★' : '☆') + '</button>' +
       (web && e.link ? '<button class="icon open" data-a="open"' + id + ' title="Open and fill">↗</button>' : '') +
@@ -677,9 +688,17 @@
     if (draft) { draft.added.forEach(function (id) { N.deleteImage(id); }); draft = null; }   // cancelled: drop new photos
     overlay.innerHTML = '';
   }
+  function formState() { return [].map.call(overlay.querySelectorAll('input.in, textarea.in, select.in'), function (el) { return el.value; }).join('\u0001'); }
+  function attemptClose() {
+    if (overlay.innerHTML && overlay.dataset.snap !== undefined && overlay.dataset.snap !== formState() && overlay.dataset.warned !== '1') {
+      overlay.dataset.warned = '1'; toast('Unsaved changes. Go back again to discard them.');
+      setTimeout(function () { overlay.dataset.warned = ''; }, 4000); return;
+    }
+    closeOverlay();
+  }
   function sheet(html) {
     overlay.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet"><div class="grab"></div>' + html + '</div></div>';
-    a11y(overlay);
+    a11y(overlay); overlay.dataset.snap = formState(); overlay.dataset.warned = '';
   }
   /* drag the handle down to close a sheet */
   var drag = null;
@@ -1041,6 +1060,7 @@
       var shown = val.dataset.shown === '1';
       val.textContent = shown ? '••••••••' : e.secret; val.dataset.shown = shown ? '0' : '1';
     },
+    toggleSort: function () { S.sort = S.sort === 'new' ? 'az' : 'new'; renderList(); },
     filter: function (t) { S.filter = t.dataset.f; renderList(); },
     menu: menuToggle,
     goBackup: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('backup'); },
@@ -1081,7 +1101,7 @@
       toast('Deleted ' + gone.name, { label: 'Undo', fn: function () { N.upsert(JSON.stringify(gone)); trashDrop(at); loadEntries(); renderList(); } });
     },
     close: closeOverlay,
-    scrim: function (t, ev) { if (ev.target === t) closeOverlay(); },
+    scrim: function (t, ev) { if (ev.target === t) attemptClose(); },
     pwOk: function (t) {
       var pw = val('pw1');
       if (pw.length < 8) return toast('Password must be at least 8 characters');
@@ -1153,7 +1173,7 @@
     back: function () {
       if (document.getElementById('viewer')) { closeViewer(); return true; }
       if (E) { A.edCancel(); return true; }
-      if (overlay.innerHTML) { closeOverlay(); return true; }
+      if (overlay.innerHTML) { attemptClose(); return true; }
       var m = document.getElementById('menuBox'); if (m) { m.remove(); return true; }
       if (S.screen === 'backup' || S.screen === 'security' || S.screen === 'settings' || S.screen === 'trash' || S.screen === 'log' || S.screen === 'emergency') { A.back(); return true; }
       if (S.screen === 'vault') {

@@ -56,7 +56,14 @@ object Backup {
         File(ctx.filesDir, "media").listFiles { f -> f.name.endsWith(".enc") }?.forEach { f ->
             media.put(f.name.removeSuffix(".enc"), Base64.encodeToString(crypto.loadBytes(f), Base64.NO_WRAP))
         }
+        // Saved scans too (decrypted here; the whole backup is encrypted with your password). Stops at 40 MB.
+        val scans = JSONObject(); var scanBytes = 0L
+        File(ctx.filesDir, "scans").listFiles { f -> f.name.endsWith(".pdf.enc") }?.sortedByDescending { it.lastModified() }?.forEach { f ->
+            if (scanBytes + f.length() <= 40_000_000L) { scans.put(f.name.removeSuffix(".enc"), Base64.encodeToString(crypto.loadBytes(f), Base64.NO_WRAP)); scanBytes += f.length() }
+        }
+        val titles = JSONObject(ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE).getString("scan_titles", "{}") ?: "{}")
         return JSONObject()
+            .put("scans", scans).put("scanTitles", titles)
             .put("entries", JSONArray(Vault.toJson(entries)))
             .put("notes", JSONArray(Vault(ctx, "notes.bin").loadText() ?: "[]"))
             .put("dates", JSONArray(Vault(ctx, "dates.bin").loadText() ?: "[]"))
