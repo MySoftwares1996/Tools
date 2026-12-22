@@ -49,15 +49,31 @@ object Reminders {
         return if (d.isBefore(today)) inYear(today.year + 1) else d
     }
 
+    /** ID cards with an expiry date: reminders 30, 7 and 1 day before, and on the day. */
+    private fun notifyExpiries(ctx: Context, today: LocalDate, open: PendingIntent) {
+        val arr = JSONArray(Vault(ctx, "cards.bin").loadText() ?: return)
+        for (i in 0 until arr.length()) try {
+            val o = arr.getJSONObject(i)
+            val exp = o.optString("expiry").takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) } ?: continue
+            val delta = ChronoUnit.DAYS.between(today, exp).toInt()
+            if (delta !in setOf(30, 7, 1, 0)) continue
+            val whenText = when (delta) { 0 -> "expires today"; 1 -> "expires tomorrow"; else -> "expires in $delta days" }
+            val n = NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_launcher_fg)
+                .setContentTitle("🪪 " + o.getString("title")).setContentText("Your ID $whenText")
+                .setContentIntent(open).setAutoCancel(true).build()
+            NotificationManagerCompat.from(ctx).notify(("exp" + o.getString("id") + delta).hashCode(), n)
+        } catch (e: Exception) { /* skip one bad card */ }
+    }
+
     fun notifyDue(ctx: Context) {
         if (!canNotify(ctx)) return
-        val text = Vault(ctx, "dates.bin").loadText() ?: return
-        val arr = JSONArray(text)
         val today = LocalDate.now()
         if (Build.VERSION.SDK_INT >= 26)
             ctx.getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(NotificationChannel(CHANNEL, "Birthdays & important dates", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        try { notifyExpiries(ctx, today, open) } catch (e: Exception) { }
+        val arr = JSONArray(Vault(ctx, "dates.bin").loadText() ?: return)
         for (i in 0 until arr.length()) try {
             val o = arr.getJSONObject(i)
             val occ = nextOccurrence(o.getInt("month"), o.getInt("day"), today)

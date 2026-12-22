@@ -169,6 +169,56 @@
     p.then(function () { closeEditor(); cfg.done(pages); }, function () { cfg.busy = false; toast('Something went wrong'); });
   }
 
+  /* ---------- settings ---------- */
+  function settingsHTML() {
+    var i = S.info;
+    function chips(key, cur, opts) {
+      return '<div class="chips" style="flex-wrap:wrap">' + opts.map(function (o) { return '<button class="chip' + (cur === o[0] ? ' on' : '') + '" data-a="setS" data-k="' + key + '" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+    }
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+      '<h1 style="font-size:30px;margin-top:12px">Settings</h1>' +
+      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🔒 Lock after leaving the app</h3><p class="sub" style="white-space:normal;margin:0 0 10px">How long Tools can stay in the background before it asks for your fingerprint or PIN again.</p>' +
+        chips('auto_lock_s', i.autoLockSec == null ? 30 : i.autoLockSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [300, '5 min'], [0, 'Never']]) + '</div>' +
+      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📋 Clear copied passwords</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Passwords and PINs you copy are wiped from the clipboard after:</p>' +
+        chips('clip_s', i.clipSec == null ? 60 : i.clipSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Never']]) + '</div>' +
+      bigCard('📥', 'Import logins from a CSV file', 'Move your passwords in from Chrome, Edge or Bitwarden exports. Duplicates are skipped.', 'importPick') +
+      bigCard('🛡️', 'Security check', 'Find reused and weak passwords, and set how many old passwords to keep.', 'goSecurity');
+  }
+  function parseCsv(t) {
+    var rows = [], row = [], f = '', q = false, i, c;
+    if (t.charCodeAt(0) === 0xFEFF) t = t.slice(1);
+    for (i = 0; i < t.length; i++) {
+      c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+      else f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows;
+  }
+  function importCsv(text) {
+    var rows = parseCsv(text); if (rows.length < 2) return toast('That file has no rows');
+    var h = rows[0].map(function (x) { return x.trim().toLowerCase(); });
+    function col(names) { for (var k = 0; k < names.length; k++) { var ix = h.indexOf(names[k]); if (ix >= 0) return ix; } return -1; }
+    var cn = col(['name', 'title', 'login_name']), cu = col(['url', 'login_uri', 'website', 'web site']), cl = col(['username', 'login_username', 'user', 'login']), cp = col(['password', 'login_password', 'pass']);
+    if (cp < 0 || (cn < 0 && cu < 0)) return toast('Could not find the password columns in this file');
+    var have = {}; S.entries.forEach(function (e) { have[(e.name + '|' + (e.username || '')).toLowerCase()] = 1; });
+    var fresh = [], skipped = 0;
+    rows.slice(1, 2001).forEach(function (r) {
+      var pw = r[cp] || ''; if (!pw) return;
+      var url = (cu >= 0 ? r[cu] : '') || '', name = ((cn >= 0 ? r[cn] : '') || url.replace(/^https?:\/\//i, '').split('/')[0]).trim();
+      if (!name) return;
+      var user = cl >= 0 ? (r[cl] || '').trim() : '', key = (name + '|' + user).toLowerCase();
+      if (have[key]) { skipped++; return; } have[key] = 1;
+      fresh.push({ id: uid(), type: 'WEB', name: name.slice(0, 200), link: url.slice(0, 500), username: user.slice(0, 300), secret: pw.slice(0, 500), history: [], fav: false });
+    });
+    S.importRows = fresh;
+    sheet('<h2>Import logins</h2><p>Found <b>' + fresh.length + '</b> new login' + (fresh.length === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' already saved, skipped)' : '') + '.</p>' +
+      '<p class="muted">⚠ That file holds your passwords as plain text. Delete it from your phone and from the cloud after importing.</p>' +
+      '<div class="actions"><button class="btn ghost" data-a="close">Cancel</button>' + (fresh.length ? '<button class="btn" data-a="importGo">Import ' + fresh.length + '</button>' : '') + '</div>');
+  }
   /* ---------- security check (runs only on this phone; passwords are never shown) ---------- */
   var COMMON = ['password', '123456', '12345678', '123456789', '12345', '1234567', '1234567890', 'qwerty', 'qwerty123', 'abc123', '111111', '000000',
     '123123', 'letmein', 'welcome', 'admin', 'admin123', 'iloveyou', 'monkey', 'dragon', 'passw0rd', 'password1', '1q2w3e4r', 'sunshine', 'princess',
@@ -255,7 +305,7 @@
   function go(screen) {
     S.screen = screen; closeOverlay();
     var mb = document.getElementById('menuBox'); if (mb) mb.remove();
-    var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML }[screen]();
+    var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML, settings: settingsHTML }[screen]();
     root.innerHTML = '<div class="screen">' + html + '</div>';
     window.scrollTo(0, 0); a11y(root);
     if (screen === 'vault') {
@@ -323,12 +373,12 @@
   function renderVault() {
     var q = S.q.toLowerCase();
     var shown = S.entries.filter(function (e) {
-      return (S.filter === 'all' || e.type === S.filter) &&
+      return (S.filter === 'all' || (S.filter === 'FAV' ? e.fav : e.type === S.filter)) &&
         (!q || e.name.toLowerCase().indexOf(q) >= 0 || (e.username || '').toLowerCase().indexOf(q) >= 0);
-    }).sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+    }).sort(function (a, b) { return (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1); });
     var bad = audit().bad;
     document.getElementById('count').innerHTML = S.entries.length + ' saved' + (bad ? ' · <a class="fixpill" data-a="goSecurity">⚠ ' + bad + ' to fix</a>' : '');
-    document.getElementById('chips').innerHTML = [['all', 'All'], ['WEB', 'Websites'], ['BANK', 'Banking']].map(function (c) {
+    document.getElementById('chips').innerHTML = [['all', 'All'], ['FAV', '★ Favourites'], ['WEB', 'Websites'], ['BANK', 'Banking']].map(function (c) {
       return '<button class="chip' + (S.filter === c[0] ? ' on' : '') + '" data-a="filter" data-f="' + c[0] + '">' + c[1] + '</button>';
     }).join('');
     document.getElementById('list').innerHTML = shown.length ? shown.map(cardHTML).join('') :
@@ -340,10 +390,10 @@
   function renderNotes() {
     var q = S.q.toLowerCase();
     var shown = S.notes.filter(function (n) { return !q || (n.title + ' ' + n.body).toLowerCase().indexOf(q) >= 0; })
-      .sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
+      .sort(function (a, b) { return (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (b.updated || 0) - (a.updated || 0); });
     document.getElementById('count').textContent = S.notes.length + ' note' + (S.notes.length === 1 ? '' : 's');
     document.getElementById('list').innerHTML = shown.length ? shown.map(function (n) {
-      return '<div class="card note" data-a="editNote" data-id="' + esc(n.id) + '"><div class="name">' + esc(n.title || 'Untitled') + '</div>' +
+      return '<div class="card note" data-a="editNote" data-id="' + esc(n.id) + '"><button class="icon star' + (n.pin ? ' on' : '') + '" style="float:right" data-a="pinNote" data-id="' + esc(n.id) + '" aria-label="Pin">' + (n.pin ? '📌' : '📍') + '</button><div class="name">' + esc(n.title || 'Untitled') + '</div>' +
         '<div class="sub clamp">' + esc((n.body || '').slice(0, 160)) + '</div>' +
         '<div class="sub" style="margin-top:8px;font-size:12px">' + new Date(n.updated || Date.now()).toLocaleDateString() + '</div></div>';
     }).join('') : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('📝', 'No notes yet', 'Tap Add to write one. Notes are encrypted.');
@@ -365,20 +415,32 @@
         '<div class="pill' + (days <= 1 ? ' hot' : '') + '">' + when + '</div></div></div>';
     }).join('') : empty('🎂', 'No dates yet', 'Add birthdays and important dates to get reminders.');
   }
+  function expDays(c) {
+    if (!c.expiry) return null; var p = c.expiry.split('-'); if (p.length !== 3) return null;
+    var t = new Date(); t.setHours(0, 0, 0, 0);
+    return Math.round((new Date(+p[0], +p[1] - 1, +p[2]) - t) / 86400000);
+  }
+  function expPill(c) {
+    var d = expDays(c); if (d === null) return '';
+    var txt = d < 0 ? 'Expired' : d === 0 ? 'Expires today' : d <= 90 ? 'Expires in ' + d + ' days' : 'Valid till ' + c.expiry;
+    return '<div class="pill' + (d <= 30 ? ' hot' : '') + '">' + txt + '</div>';
+  }
   function renderIds() {
     document.getElementById('count').textContent = S.cards.length + ' saved · encrypted';
     document.getElementById('list').innerHTML = S.cards.length ? S.cards.slice().sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1; }).map(function (c) {
       var k = KINDS[c.kind] || KINDS.other, n = (c.front ? 1 : 0) + (c.back ? 1 : 0);
       return '<div class="card entry" data-a="viewCard" data-id="' + esc(c.id) + '" style="cursor:pointer"><div class="head"><div class="avatar">' + k[0] + '</div>' +
-        '<div class="grow"><div class="name">' + esc(c.title) + '</div><div class="sub">' + k[1] + (n ? ' · ' + n + ' photo' + (n > 1 ? 's' : '') : '') + '</div></div></div></div>';
+        '<div class="grow"><div class="name">' + esc(c.title) + '</div><div class="sub">' + k[1] + (n ? ' · ' + n + ' photo' + (n > 1 ? 's' : '') : '') + '</div></div>' + expPill(c) + '</div></div>';
     }).join('') : empty('🪪', 'No IDs or photos yet', 'Tap Add to keep an ID card or photo, encrypted on this phone.');
   }
+  var scanNames = {};
+  function scanLabel(name) { return scanNames[name] || scanTitle(name); }
   function scanTitle(name) {   // scan-20261221-234601.pdf -> Scan · 21 Dec 2026, 23:46
     var m = /^scan-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(name);
     return m ? 'Scan · ' + (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ' ' + m[1] + ', ' + m[4] + ':' + m[5] : name;
   }
   function renderScan() {
-    var scans = []; try { scans = JSON.parse(N.listScans()); } catch (e) {}
+    var scans = []; try { scans = JSON.parse(N.listScans()); scanNames = JSON.parse(N.scanTitles()); } catch (e) {}
     document.getElementById('count').textContent = scans.length + ' saved scan' + (scans.length === 1 ? '' : 's');
     var qr = '';
     if (S.qr != null) {
@@ -391,9 +453,9 @@
       bigCard('🔳', 'QR / barcode', 'Scan a code with the camera.', 'scanQr') +
       bigCard('📄', 'Scan document', 'Scan paper into a PDF with automatic edge detection.', 'scanDoc') + qr +
       (scans.length ? '<h3 style="font-weight:500;margin:22px 4px 10px">Saved scans</h3>' + scans.map(function (f) {
-        return '<div class="card entry" data-a="openScan" data-n="' + esc(f.name) + '" style="cursor:pointer"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanTitle(f.name)) + '</div>' +
+        return '<div class="card entry" data-a="openScan" data-n="' + esc(f.name) + '" style="cursor:pointer"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanLabel(f.name)) + '</div>' +
           '<div class="sub">' + Math.max(1, Math.round(f.size / 1024)) + ' KB · ' + esc(f.name) + '</div></div>' +
-          '<button class="icon" data-a="shareScan" data-n="' + esc(f.name) + '">⤴</button>' +
+          '<button class="icon" data-a="renameScan" data-n="' + esc(f.name) + '" aria-label="Rename">✎</button><button class="icon" data-a="shareScan" data-n="' + esc(f.name) + '">⤴</button>' +
           '<button class="icon" data-a="delScan" data-n="' + esc(f.name) + '">🗑</button></div></div>';
       }).join('') : '');
   }
@@ -409,6 +471,7 @@
     return '<div class="card entry" data-id="' + esc(e.id) + '"><div class="head" data-a="toggle"' + id + '>' +
       '<div class="avatar">' + (web ? '🌐' : '🏦') + '</div><div class="grow"><div class="name">' + esc(e.name) + '</div>' +
       '<div class="sub">' + (web ? esc(e.username || 'Website') : 'Login PIN') + '</div></div>' +
+      '<button class="icon star' + (e.fav ? ' on' : '') + '" data-a="fav"' + id + ' aria-label="Favourite">' + (e.fav ? '★' : '☆') + '</button>' +
       (web && e.link ? '<button class="icon open" data-a="open"' + id + ' title="Open and fill">↗</button>' : '') +
       '<button class="icon" data-a="edit"' + id + '>✎</button></div>' +
       '<div class="more"><div><div class="fields">' + f + '</div></div></div></div>';
@@ -458,7 +521,7 @@
   function noteSheet(n) {
     sheet('<h2>' + (n ? 'Edit note' : 'New note') + '</h2><input class="in" id="n_title" placeholder="Title" value="' + esc(n && n.title) + '">' +
       '<textarea class="in" id="n_body" rows="10" placeholder="Write something…">' + esc(n && n.body) + '</textarea>' +
-      '<div class="actions">' + (n ? '<button class="btn danger" data-a="delNote" data-id="' + esc(n.id) + '">Delete</button>' : '') +
+      '<div class="actions">' + (n ? '<button class="btn ghost" data-a="copyNote" data-id="' + esc(n.id) + '">Copy</button><button class="btn danger" data-a="delNote" data-id="' + esc(n.id) + '">Delete</button>' : '') +
       '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="saveNote" data-id="' + esc(n ? n.id : '') + '">Save</button></div>');
     if (!n) focusField('n_title');
   }
@@ -501,6 +564,7 @@
       return '<option value="' + k + '"' + ((c ? c.kind : 'aadhaar') === k ? ' selected' : '') + '>' + KINDS[k][0] + ' ' + KINDS[k][1] + '</option>'; }).join('') + '</select>' +
       '<input class="in" id="c_title" placeholder="Name (e.g. My Aadhaar)" value="' + esc(c && c.title) + '">' +
       '<input class="in" id="c_number" placeholder="ID number (optional)" value="' + esc(c && c.number) + '" autocapitalize="characters">' +
+      '<label class="muted" style="font-size:13px;margin:4px 6px 2px;display:block">Expiry date (optional, you get reminders)</label><input class="in" id="c_expiry" type="date" value="' + esc(c && c.expiry) + '">' +
       '<div id="slots"></div>' +
       '<input class="in" id="c_note" placeholder="Note (optional)" value="' + esc(c && c.note) + '">' +
       '<div class="actions">' + (c ? '<button class="btn danger" data-a="delCard" data-id="' + esc(c.id) + '">Delete</button>' : '') +
@@ -513,6 +577,7 @@
       (c.number ? field('Number', '<span id="numv" data-n="0">••••••••</span>',
         '<button class="icon" data-a="revealNum" data-id="' + esc(c.id) + '">👁</button><button class="icon" data-a="copyNum" data-id="' + esc(c.id) + '">⧉</button>') : '') +
       (c.note ? '<p class="muted">' + esc(c.note) + '</p>' : '') +
+      (c.expiry ? '<p class="muted">Expiry: ' + esc(c.expiry) + '</p>' : '') +
       ['front', 'back'].filter(function (s) { return c[s]; }).map(function (s) {
         return '<div class="slot"><img data-img="' + esc(c[s]) + '" alt="" data-a="viewImg" data-f="' + esc(c[s]) + '" style="cursor:zoom-in"><button class="btn ghost" data-a="viewImg" data-f="' + esc(c[s]) + '">🔍 Open</button><button class="btn ghost" data-a="shareImg" data-f="' + esc(c[s]) + '">Share photo</button></div>'; }).join('') +
       '<div class="actions"><button class="btn ghost" data-a="close">Close</button><button class="btn" data-a="editCard" data-id="' + esc(c.id) + '">Edit</button></div>');
@@ -529,7 +594,7 @@
   function closeViewer() { var d = document.getElementById('viewer'); if (d) d.remove(); }
   function showScan(name) {
     var n = N.scanPageCount(name);
-    var d = openViewer(scanTitle(name), n ? '<p class="muted" style="text-align:center">Loading…</p>' : '<p class="muted" style="text-align:center;padding:30px">Could not read this PDF.</p>',
+    var d = openViewer(scanLabel(name), n ? '<p class="muted" style="text-align:center">Loading…</p>' : '<p class="muted" style="text-align:center;padding:30px">Could not read this PDF.</p>',
       '<button class="btn ghost" data-a="shareScan" data-n="' + esc(name) + '">⤴ Share</button><button class="btn" data-a="openScanExt" data-n="' + esc(name) + '">Open in another app</button>');
     if (!n) return;
     var body = document.getElementById('vwBody'), i = 0; body.innerHTML = '';
@@ -568,7 +633,7 @@
     if (m) { m.remove(); return; }
     var d = document.createElement('div'); d.id = 'menuBox'; d.className = 'menu';
     var n = audit().bad;
-    d.innerHTML = '<button data-a="goSecurity">Security check' + (n ? ' (' + n + ' to fix)' : '') + '</button><button data-a="goBackup">Backup &amp; restore</button>' +
+    d.innerHTML = '<button data-a="goSettings">Settings</button><button data-a="goSecurity">Security check' + (n ? ' (' + n + ' to fix)' : '') + '</button><button data-a="goBackup">Backup &amp; restore</button>' +
       '<button data-a="checkUpd">Check for updates (v' + esc(S.info.versionName) + ' · ui ' + esc(S.info.uiVersion) + ')</button>';
     document.body.appendChild(d);
   }
@@ -593,7 +658,7 @@
     saveNote: function (t) {
       var title = val('n_title').trim(), body = val('n_body');
       if (!title && !body.trim()) return toast('Write something first');
-      var id = t.dataset.id || uid(), n = { id: id, title: title, body: body, updated: Date.now() };
+      var id = t.dataset.id || uid(), prev = S.notes.filter(function (x) { return x.id === id; })[0], n = { id: id, title: title, body: body, updated: Date.now(), pin: !!(prev && prev.pin) };
       var i = S.notes.findIndex(function (x) { return x.id === id; }); if (i >= 0) S.notes[i] = n; else S.notes.push(n);
       N.saveNotes(JSON.stringify(S.notes)); closeOverlay(); renderList();
     },
@@ -638,16 +703,33 @@
       openEditor({ title: 'Filter photo', count: 1, filter: 'original', load: function () { return N.getImage(id); },
         done: function (pages) { if (N.replaceImage(id, pages[0])) { toast('Photo updated'); refreshSlots(); } } });
     },
+    goSettings: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('settings'); },
+    setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); S.info[t.dataset.k === 'auto_lock_s' ? 'autoLockSec' : 'clipSec'] = parseInt(t.dataset.v, 10); go('settings'); toast('Saved'); },
+    importPick: function () { N.pickImportFile(); },
+    importGo: function () {
+      var rows = S.importRows || []; rows.forEach(function (e) { N.upsert(JSON.stringify(e)); });
+      S.importRows = null; loadEntries(); closeOverlay(); toast('Imported ' + rows.length + ' logins'); go('settings');
+    },
     histToggle: function () { document.getElementById('hist').classList.toggle('hidden'); },
     histShow: function (t) { var el = document.getElementById('hv' + t.dataset.i), on = el.dataset.n === '1'; el.textContent = on ? '••••••••' : curEntry.history[t.dataset.i].s; el.dataset.n = on ? '0' : '1'; },
     histCopy: function (t) { N.copy('Old password', curEntry.history[t.dataset.i].s, true); },
     histUse: function (t) { var f = document.getElementById('f_secret'); f.value = curEntry.history[t.dataset.i].s; f.type = 'text'; showStrength(); toast('Old password filled in. Save to keep it.'); },
     histKeep: function (t) { var n = parseInt(t.dataset.n, 10); N.setHistoryKeep(n); S.info.historyKeep = n; go('security'); toast(n ? 'Keeping the last ' + n + ' passwords' : 'Password history is off'); },
+    renameScan: function (t) {
+      var n = t.dataset.n;
+      sheet('<h2>Rename scan</h2><input class="in" id="rn_t" maxlength="80" placeholder="e.g. Rent agreement" value="' + esc(scanNames[n] || '') + '">' +
+        '<div class="actions"><button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="renameOk" data-n="' + esc(n) + '">Save</button></div>');
+      focusField('rn_t');
+    },
+    renameOk: function (t) { N.renameScan(t.dataset.n, val('rn_t')); closeOverlay(); renderList(); },
     openScan: function (t) { showScan(t.dataset.n); },
     openScanExt: function (t) { N.openScan(t.dataset.n); },
     viewClose: closeViewer,
     vwZoom: function (t) { t.classList.toggle('zoom'); },
     viewImg: function (t) { showPhoto(t.dataset.f); },
+    pinNote: function (t) { var n = S.notes.filter(function (x) { return x.id === t.dataset.id; })[0]; if (!n) return; n.pin = !n.pin; N.saveNotes(JSON.stringify(S.notes)); renderList(); },
+    copyNote: function (t) { var n = S.notes.filter(function (x) { return x.id === t.dataset.id; })[0]; if (n) N.copy('Note', (n.title ? n.title + '\n\n' : '') + n.body, false); },
+    fav: function (t) { var e = find(t.dataset.id); if (!e) return; e.fav = !e.fav; N.upsert(JSON.stringify(e)); renderList(); toast(e.fav ? 'Added to favourites' : 'Removed from favourites'); },
     clearQ: function () { S.q = ''; var q = document.getElementById('q'); q.value = ''; document.getElementById('clr').classList.add('hidden'); renderList(); q.focus(); },
     toggleSecret: function () { var f = document.getElementById('f_secret'); f.type = f.type === 'password' ? 'text' : 'password'; },
     gopt: function (t) {
@@ -682,7 +764,7 @@
       var title = val('c_title').trim();
       if (!title) return toast('Enter a name');
       if (!draft.front && !draft.back && !val('c_number').trim()) return toast('Add a photo or an ID number');
-      var c = { id: draft.id || uid(), kind: val('c_kind'), title: title, number: val('c_number').trim(), note: val('c_note').trim(), front: draft.front, back: draft.back };
+      var c = { id: draft.id || uid(), kind: val('c_kind'), title: title, number: val('c_number').trim(), note: val('c_note').trim(), front: draft.front, back: draft.back, expiry: val('c_expiry') };
       ['front', 'back'].forEach(function (s) { if (draft.orig[s] && draft.orig[s] !== draft[s]) N.deleteImage(draft.orig[s]); });   // replaced or removed photos
       var i = S.cards.findIndex(function (x) { return x.id === c.id; }); if (i >= 0) S.cards[i] = c; else S.cards.push(c);
       N.saveCards(JSON.stringify(S.cards)); draft.added = []; draft = null; closeOverlay(); renderList();
@@ -741,7 +823,7 @@
       hist = keep > 0 ? hist.slice(0, keep) : [];
       var e = {
         id: t.dataset.id || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
-        type: type, name: name, secret: secret, history: hist,
+        type: type, name: name, secret: secret, history: hist, fav: !!(old && old.fav),
         link: type === 'WEB' ? val('f_link').trim() : '', username: type === 'WEB' ? val('f_user').trim() : ''
       };
       N.upsert(JSON.stringify(e)); loadEntries(); closeOverlay(); renderList();
@@ -792,6 +874,7 @@
       case 'folder': S.info.folderName = d.name; if (S.screen === 'backup') go('backup'); break;
       case 'backup': S.info.lastBackup = d.lastBackup || S.info.lastBackup; toast(d.message); if (S.screen === 'backup') go('backup'); break;
       case 'autobackup': toast(d.message); refreshInfo(); if (S.screen === 'backup') go('backup'); break;
+      case 'importFile': importCsv(d.text); break;
       case 'restorePicked': pwSheet(false, 'restore'); break;
       case 'restore':
         toast(d.message);
@@ -819,7 +902,7 @@
       if (E) { A.edCancel(); return true; }
       if (overlay.innerHTML) { closeOverlay(); return true; }
       var m = document.getElementById('menuBox'); if (m) { m.remove(); return true; }
-      if (S.screen === 'backup' || S.screen === 'security') { A.back(); return true; }
+      if (S.screen === 'backup' || S.screen === 'security' || S.screen === 'settings') { A.back(); return true; }
       return false;
     }
   };

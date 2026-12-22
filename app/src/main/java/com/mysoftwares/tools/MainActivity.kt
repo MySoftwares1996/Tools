@@ -99,6 +99,16 @@ class MainActivity : FragmentActivity() {
         if (uri != null) { restoreUri = uri; emit("restorePicked", JSONObject()) }
     }
 
+    private val pickImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { contentResolver.openInputStream(uri)!!.use { it.readCapped(5_000_000) }.toString(Charsets.UTF_8) }
+                emit("importFile", JSONObject().put("text", text))
+            } catch (e: Exception) { toast("Could not read that file: ${e.message}") }
+        }
+    }
+
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         emit("toast", JSONObject().put("message", if (ok) "Reminders on" else "Notifications are off, so reminders can't show"))
     }
@@ -209,7 +219,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         // Re-lock if the app was in the background for more than 30 seconds.
-        if (unlocked && System.currentTimeMillis() - lockedAt > Config.AUTO_LOCK_MS) {
+        val lockSec = prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())
+        if (unlocked && lockSec > 0 && System.currentTimeMillis() - lockedAt > lockSec * 1000L) {
             unlocked = false; synchronized(entries) { entries.clear() }; emit("locked", JSONObject())
         }
         if (!unlocked) authenticate()
@@ -250,6 +261,7 @@ class MainActivity : FragmentActivity() {
         .put("unlocked", unlocked).put("versionName", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
         .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
         .put("broken", vaultBroken).put("historyKeep", prefs.getInt("history_keep", Config.HISTORY_KEEP_DEFAULT))
+            .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt()))
         .put("autoOn", prefs.getBoolean("auto_on", false)).put("autoDays", prefs.getInt("auto_days", 1))
         .put("lastAuto", prefs.getLong("last_auto", 0)).put("lastAutoMsg", prefs.getString("last_auto_msg", "") ?: "").put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
@@ -477,7 +489,10 @@ class MainActivity : FragmentActivity() {
                 } catch (e: Exception) { toast("No PDF app found. Use the in-app viewer or Share.") }
             }
         }
-        @JavascriptInterface fun deleteScan(name: String) { scanFile(name)?.delete() }
+        @JavascriptInterface fun deleteScan(name: String) {
+            scanFile(name)?.delete()
+            try { val o = JSONObject(prefs.getString("scan_titles", "{}") ?: "{}"); if (o.has(name)) { o.remove(name); prefs.edit().putString("scan_titles", o.toString()).apply() } } catch (e: Exception) {}
+        }
 
         @JavascriptInterface fun state(): String = stateJson().toString()
         @JavascriptInterface fun unlock() { runOnUiThread { authenticate() } }
@@ -509,13 +524,14 @@ class MainActivity : FragmentActivity() {
                 if (sensitive && Build.VERSION.SDK_INT >= 33)
                     clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
                 cm.setPrimaryClip(clip)
-                Toast.makeText(this@MainActivity, if (sensitive) "$label copied (clears in 1 min)" else "$label copied", Toast.LENGTH_SHORT).show()
-                if (sensitive) main.postDelayed({
+                val clipSec = prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt())
+                Toast.makeText(this@MainActivity, if (sensitive && clipSec > 0) "$label copied (clears in ${if (clipSec >= 60) "${clipSec / 60} min" else "$clipSec s"})" else "$label copied", Toast.LENGTH_SHORT).show()
+                if (sensitive && clipSec > 0) main.postDelayed({
                     // only wipe it if it is still what we copied
                     if (cm.primaryClip?.getItemAt(0)?.text?.toString() == value) {
                         if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
                     }
-                }, Config.CLIPBOARD_CLEAR_MS)
+                }, clipSec * 1000L)
             }
         }
         /** Opens the saved portal in the in-app browser with the username and password filled in. */
@@ -535,6 +551,19 @@ class MainActivity : FragmentActivity() {
         }
 
         @JavascriptInterface fun chooseFolder() { runOnUiThread { pickFolder.launch(treeUri) } }
+        @JavascriptInterface fun pickImportFile() { if (unlocked) runOnUiThread { pickImport.launch(arrayOf("*/*")) } }
+        @JavascriptInterface fun setSetting(key: String, v: Int) {
+            val ok = when (key) { "auto_lock_s" -> v in setOf(0, 15, 30, 60, 300); "clip_s" -> v in setOf(0, 15, 30, 60, 120); else -> false }
+            if (ok) prefs.edit().putInt(key, v).apply()
+        }
+        @JavascriptInterface fun scanTitles(): String = prefs.getString("scan_titles", "{}") ?: "{}"
+        @JavascriptInterface fun renameScan(name: String, title: String) = safe {
+            if (scanFile(name) == null) return@safe
+            val o = JSONObject(prefs.getString("scan_titles", "{}") ?: "{}")
+            val t = title.trim().take(80)
+            if (t.isEmpty()) o.remove(name) else o.put(name, t)
+            prefs.edit().putString("scan_titles", o.toString()).apply()
+        }
         @JavascriptInterface fun pickRestoreFile() { runOnUiThread { pickFile.launch(arrayOf("*/*")) } }
 
         @JavascriptInterface fun backupNow(password: String) {

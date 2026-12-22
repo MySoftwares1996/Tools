@@ -157,3 +157,5 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .vw-page{display:block;width:100%;height:auto;margin:0 auto 12px;border-radius:8px;box-shadow:var(--shadow);background:#fff}
 .vw-photo{display:block;width:100%;height:auto;border-radius:10px;cursor:zoom-in}
 .vw-photo.zoom{width:250%;max-width:none;cursor:zoom-out}
+
+.icon.star{opacity:.55}.icon.star.on{opacity:1;color:#e0a100}

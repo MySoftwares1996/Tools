@@ -25,6 +25,7 @@ data class Entry(
     val link: String = "",
     val username: String = "",
     val secret: String,
+    val fav: Boolean = false,
     val history: String = "[]",   // JSON array of {s: old secret, t: time}: the last few passwords
 )
 
@@ -91,7 +92,7 @@ class Vault(context: Context, name: String = "vault.bin") {
             val arr = JSONArray()
             entries.forEach {
                 arr.put(JSONObject().put("id", it.id).put("type", it.type.name).put("name", it.name)
-                    .put("link", it.link).put("username", it.username).put("secret", it.secret)
+                    .put("link", it.link).put("username", it.username).put("secret", it.secret).put("fav", it.fav)
                     .put("history", JSONArray(it.history)))
             }
             return arr.toString()
@@ -104,6 +105,7 @@ class Vault(context: Context, name: String = "vault.bin") {
                 Entry(
                     o.getString("id"), EntryType.valueOf(o.getString("type")), o.getString("name"),
                     o.optString("link"), o.optString("username"), o.getString("secret"),
+                    o.optBoolean("fav", false),
                     o.optJSONArray("history")?.toString() ?: "[]",
                 )
             }
