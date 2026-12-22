@@ -59,7 +59,12 @@ class BrowserActivity : FragmentActivity() {
         val mode = Button(this).apply { setOnClickListener {
             desktop = !desktop
             getSharedPreferences(Config.PREFS, MODE_PRIVATE).edit().putBoolean("browser_desktop", desktop).apply()
-            applyMode(this); web.reload()
+            applyMode(this)
+            // Sites that already sent you to their mobile address (m.example.com) keep serving it on a plain reload,
+            // so go to the desktop address and skip the cached mobile page.
+            web.clearCache(true)
+            val cur = web.url ?: startUrl
+            web.loadUrl(if (desktop) desktopUrl(cur) else cur, mapOf("Sec-CH-UA-Mobile" to if (desktop) "?0" else "?1"))
         } }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -120,6 +125,12 @@ class BrowserActivity : FragmentActivity() {
         button.text = if (desktop) "📱 Mobile" else "🖥 Desktop"
     }
 
+    private fun desktopUrl(u: String): String {
+        val uri = Uri.parse(u); val host = uri.host ?: return u
+        val stripped = listOf("m.", "mobile.", "touch.").firstOrNull { host.startsWith(it) }?.let { host.removePrefix(it) } ?: return u
+        return if (stripped.contains('.')) uri.buildUpon().encodedAuthority(uri.encodedAuthority!!.replaceFirst(host, stripped)).build().toString() else u
+    }
+
     private fun sameSite(a: String?, b: String?): Boolean =
         a != null && b != null && (a == b || a.endsWith(".$b") || b.endsWith(".$a"))
 
@@ -139,6 +150,14 @@ class BrowserActivity : FragmentActivity() {
     private companion object {
         const val DESKTOP_VIEWPORT_JS = """(function(){
   if (window.__desk) return; window.__desk = 1;
+  // Make scripts that sniff for a phone see a desktop computer too.
+  try {
+    function def(o, k, v) { try { Object.defineProperty(o, k, {get: function () { return v; }, configurable: true}); } catch (e) {} }
+    def(navigator, 'platform', 'Win32'); def(navigator, 'maxTouchPoints', 0);
+    def(navigator, 'userAgentData', {mobile: false, platform: 'Windows', brands: [{brand: 'Chromium', version: '120'}, {brand: 'Google Chrome', version: '120'}],
+      getHighEntropyValues: function () { return Promise.resolve({platform: 'Windows', mobile: false}); }});
+    def(Screen.prototype, 'width', 1920); def(Screen.prototype, 'height', 1080); def(Screen.prototype, 'availWidth', 1920); def(Screen.prototype, 'availHeight', 1040);
+  } catch (e) {}
   var C = 'width=1280, minimum-scale=0.1, maximum-scale=5, user-scalable=yes', q = false;
   function fix() {
     q = false; var m = document.querySelector('meta[name=viewport]');
