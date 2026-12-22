@@ -448,7 +448,7 @@
       .sort(function (a, b) { return (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (b.updated || 0) - (a.updated || 0); });
     document.getElementById('count').textContent = S.notes.length + ' note' + (S.notes.length === 1 ? '' : 's');
     document.getElementById('list').innerHTML = shown.length ? shown.map(function (n) {
-      return '<div class="card note" data-a="editNote" data-id="' + esc(n.id) + '"><button class="icon star' + (n.pin ? ' on' : '') + '" style="float:right" data-a="pinNote" data-id="' + esc(n.id) + '" aria-label="Pin">' + (n.pin ? '📌' : '📍') + '</button><div class="name">' + esc(n.title || 'Untitled') + '</div>' +
+      return '<div class="card note" data-a="editNote" data-id="' + esc(n.id) + '"><button class="icon star' + (n.pin ? ' on' : '') + '" style="float:right" data-a="pinNote" data-id="' + esc(n.id) + '" aria-label="Pin">' + '📌' + '</button><div class="name">' + esc(n.title || 'Untitled') + '</div>' +
         '<div class="sub clamp">' + esc((n.body || '').slice(0, 160)) + '</div>' +
         '<div class="sub" style="margin-top:8px;font-size:12px">' + new Date(n.updated || Date.now()).toLocaleDateString() + '</div></div>';
     }).join('') : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('📝', 'No notes yet', 'Tap Add to write one. Notes are encrypted.');

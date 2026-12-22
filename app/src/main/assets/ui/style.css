@@ -180,3 +180,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .cropbox i{position:absolute;width:30px;height:30px;background:#fff;border-radius:50%;box-shadow:0 1px 6px rgba(0,0,0,.4);touch-action:none}
 .cropbox i[data-h=tl]{left:2px;top:2px}.cropbox i[data-h=tr]{right:2px;top:2px}.cropbox i[data-h=bl]{left:2px;bottom:2px}.cropbox i[data-h=br]{right:2px;bottom:2px}
 .ed-row{gap:8px;flex-wrap:wrap}
+
+.sw + #list{margin-top:14px}
+.icon.star:not(.on){filter:grayscale(1);opacity:.45}

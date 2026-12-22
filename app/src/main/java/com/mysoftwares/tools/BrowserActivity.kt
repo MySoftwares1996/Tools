@@ -90,6 +90,8 @@ class BrowserActivity : FragmentActivity() {
                 override fun onPageFinished(v: WebView, url: String) {
                     title.text = Uri.parse(url).host
                     if (desktop) v.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)   // for devices without document-start scripts
+                    // show the layout width the page really got, so it is obvious whether Desktop mode took effect
+                    v.evaluateJavascript("window.innerWidth") { w -> if (desktop) title.text = "${Uri.parse(url).host} · desktop ${w}px" }
                     if (url.startsWith("https://") && sameSite(Uri.parse(url).host, Uri.parse(startUrl).host)) inject()
                 }
             }
