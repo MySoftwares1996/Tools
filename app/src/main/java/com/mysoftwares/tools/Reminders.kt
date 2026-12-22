@@ -95,6 +95,6 @@ object Reminders {
 }
 
 class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
-    override suspend fun doWork(): Result = try { Reminders.notifyDue(applicationContext); Result.success() }
+    override suspend fun doWork(): Result = try { Reminders.notifyDue(applicationContext); DatesWidget.refresh(applicationContext); Result.success() }
     catch (e: Exception) { Result.success() }
 }

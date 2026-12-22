@@ -73,6 +73,8 @@ class MainActivity : FragmentActivity() {
         if (ok && f != null) importImage(Uri.fromFile(f), f) else f?.delete()
     }
     private val scansDir by lazy { File(filesDir, "scans").apply { mkdirs() } }
+    private val scanStore by lazy { Vault(this, "cards.bin") }   // only used for its encrypt/decrypt of bytes
+    private val trashStore by lazy { Vault(this, "trash.bin") }
     private val prefs by lazy { getSharedPreferences(Config.PREFS, MODE_PRIVATE) }
 
     private val entries = mutableListOf<Entry>()
@@ -160,7 +162,10 @@ class MainActivity : FragmentActivity() {
             doc.finishPage(page); bmp.recycle()
         }
         val name = "scan-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".pdf"
-        try { File(scansDir, name).outputStream().use { doc.writeTo(it) } } finally { doc.close() }
+        try {
+            val bos = java.io.ByteArrayOutputStream(); doc.writeTo(bos)
+            scanStore.saveBytes(File(scansDir, "$name.enc"), bos.toByteArray())   // scans are stored encrypted
+        } finally { doc.close() }
         return name
     }
 
@@ -170,7 +175,8 @@ class MainActivity : FragmentActivity() {
         prefs.getString("tree", null)?.let { treeUri = Uri.parse(it); folderName = Backup.folderName(this, Uri.parse(it)) }
         UiUpdater.dropStale(this)
         Reminders.schedule(this)
-        File(cacheDir, "share").deleteRecursively(); File(cacheDir, "camera").deleteRecursively(); File(cacheDir, "scanwork").deleteRecursively()   // no decrypted leftovers
+        File(cacheDir, "share").deleteRecursively(); File(cacheDir, "camera").deleteRecursively(); File(cacheDir, "scanwork").deleteRecursively(); wipeTemp()
+        AppLog.install(this); applySecure()   // no decrypted leftovers
 
         val uiDir = UiUpdater.dir(this)
         val loader = WebViewAssetLoader.Builder().addPathHandler("/ui/") { path -> serve(uiDir, path) }.build()
@@ -226,7 +232,7 @@ class MainActivity : FragmentActivity() {
         if (!unlocked) authenticate()
     }
 
-    override fun onStop() { super.onStop(); lockedAt = System.currentTimeMillis() }
+    override fun onStop() { super.onStop(); lockedAt = System.currentTimeMillis(); wipeTemp() }
 
     private fun authenticate() {
         if (authenticating || unlocked) return   // never stack two unlock prompts
@@ -261,13 +267,18 @@ class MainActivity : FragmentActivity() {
         .put("unlocked", unlocked).put("versionName", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
         .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
         .put("broken", vaultBroken).put("historyKeep", prefs.getInt("history_keep", Config.HISTORY_KEEP_DEFAULT))
-            .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt())).put("theme", prefs.getInt("theme", 0)).put("accent", prefs.getInt("accent", 0))
+            .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt())).put("theme", prefs.getInt("theme", 0)).put("secure", prefs.getBoolean("secure", false)).put("widgetNames", prefs.getBoolean("widget_names", true)).put("accent", prefs.getInt("accent", 0))
         .put("autoOn", prefs.getBoolean("auto_on", false)).put("autoDays", prefs.getInt("auto_days", 1))
         .put("lastAuto", prefs.getLong("last_auto", 0)).put("lastAutoMsg", prefs.getString("last_auto_msg", "") ?: "").put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
     private fun emit(event: String, payload: JSONObject) = runOnUiThread {
         if (::web.isInitialized)
             web.evaluateJavascript("window.onNative && onNative(${JSONObject.quote(event)}, ${JSONObject.quote(payload.toString())})", null)
+    }
+
+    private fun applySecure() {
+        if (prefs.getBoolean("secure", false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     private fun toast(m: String) = runOnUiThread { Toast.makeText(this, m, Toast.LENGTH_LONG).show() }
@@ -327,12 +338,30 @@ class MainActivity : FragmentActivity() {
 
     private fun mediaFile(id: String): File? = if (MEDIA_ID.matches(id)) File(mediaDir, "$id.enc").takeIf { it.isFile } else null
 
+    /** The encrypted file behind a scan name like scan-20261221-234601.pdf. */
     private fun scanFile(name: String): File? =
-        if (Regex("^[A-Za-z0-9._-]+\\.pdf$").matches(name)) File(scansDir, name).takeIf { it.isFile } else null
+        if (Regex("^[A-Za-z0-9._-]+\\.pdf$").matches(name)) File(scansDir, "$name.enc").takeIf { it.isFile } else null
+
+    /** A decrypted temporary copy (in cache), removed again when the app leaves the screen or locks. */
+    private fun plainScan(name: String, dir: String): File? {
+        val enc = scanFile(name) ?: return null
+        val out = File(File(cacheDir, dir).apply { mkdirs() }, name)
+        if (!out.isFile) out.writeBytes(scanStore.loadBytes(enc))
+        return out
+    }
+
+    private fun wipeTemp() { File(cacheDir, "scanview").deleteRecursively() }
+
+    /** Older versions saved scans as plain PDFs: encrypt those once. */
+    private fun migrateScans() {
+        scansDir.listFiles { f -> f.name.endsWith(".pdf") }?.forEach { f ->
+            try { scanStore.saveBytes(File(scansDir, f.name + ".enc"), f.readBytes()); f.delete() } catch (e: Exception) { AppLog.add(this, "scan migrate", e.toString()) }
+        }
+    }
 
     /** An exception thrown from a JavaScript bridge method would crash the whole app. */
     private inline fun safe(block: () -> Unit) {
-        try { block() } catch (e: Exception) { toast("Something went wrong: ${e.message}") }
+        try { block() } catch (e: Exception) { AppLog.add(this, "bridge", e.stackTraceToString()); toast("Something went wrong: ${e.message}") }
     }
 
     private inner class Bridge {
@@ -387,7 +416,15 @@ class MainActivity : FragmentActivity() {
         @JavascriptInterface fun notes(): String = if (!unlocked) "[]" else try { notesStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
         @JavascriptInterface fun saveNotes(json: String) = safe { if (unlocked && !vaultBroken) notesStore.saveText(JSONArray(json).toString()) }
         @JavascriptInterface fun dates(): String = if (!unlocked) "[]" else try { datesStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
-        @JavascriptInterface fun saveDates(json: String) = safe { if (unlocked && !vaultBroken) datesStore.saveText(JSONArray(json).toString()) }
+        @JavascriptInterface fun saveDates(json: String) = safe { if (unlocked && !vaultBroken) { datesStore.saveText(JSONArray(json).toString()); DatesWidget.refresh(this@MainActivity) } }
+        @JavascriptInterface fun trash(): String = if (!unlocked) "[]" else try { trashStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
+        @JavascriptInterface fun saveTrash(json: String) = safe { if (unlocked && !vaultBroken && json.length < 3_000_000) trashStore.saveText(JSONArray(json).toString()) }
+        @JavascriptInterface fun logText(): String = AppLog.text(this@MainActivity)
+        @JavascriptInterface fun clearLog() { AppLog.clear(this@MainActivity) }
+        @JavascriptInterface fun shareText(title: String, text: String) {
+            if (!unlocked) return
+            runOnUiThread { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), title)) }
+        }
 
         @JavascriptInterface fun notificationsOn(): Boolean = Reminders.canNotify(this@MainActivity)
         @JavascriptInterface fun requestNotifications() {
@@ -457,14 +494,16 @@ class MainActivity : FragmentActivity() {
         @JavascriptInterface fun listScans(): String {
             if (!unlocked) return "[]"
             val arr = JSONArray()
-            scansDir.listFiles { f -> f.name.endsWith(".pdf") }?.sortedByDescending { it.lastModified() }?.forEach {
-                arr.put(JSONObject().put("name", it.name).put("size", it.length()).put("time", it.lastModified()))
+            migrateScans()
+            scansDir.listFiles { f -> f.name.endsWith(".pdf.enc") }?.sortedByDescending { it.lastModified() }?.forEach {
+                arr.put(JSONObject().put("name", it.name.removeSuffix(".enc")).put("size", maxOf(0L, it.length() - 28)).put("time", it.lastModified()))
             }
             return arr.toString()
         }
         @JavascriptInterface fun shareScan(name: String) {
             if (!unlocked) return
-            val f = scanFile(name) ?: return
+            val f = try { plainScan(name, "share") } catch (e: Exception) { toast("Could not open: ${e.message}"); null } ?: return
+            main.postDelayed({ f.delete() }, 10 * 60_000L)
             runOnUiThread {
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
                 startActivity(Intent.createChooser(
@@ -475,8 +514,8 @@ class MainActivity : FragmentActivity() {
         /** Renders page [i] of a saved scan so it can be viewed inside the app (no PDF app needed). Returns "" if it fails. */
         @JavascriptInterface fun scanPreview(name: String, i: Int): String {
             if (!unlocked) return ""
-            val f = scanFile(name) ?: return ""
             return try {
+                val f = plainScan(name, "scanview") ?: return ""
                 android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                     android.graphics.pdf.PdfRenderer(pfd).use { r ->
                         if (i < 0 || i >= r.pageCount) return ""
@@ -494,13 +533,13 @@ class MainActivity : FragmentActivity() {
         }
         @JavascriptInterface fun scanPageCount(name: String): Int {
             if (!unlocked) return 0
-            val f = scanFile(name) ?: return 0
-            return try { android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { android.graphics.pdf.PdfRenderer(it).use { r -> r.pageCount } } } catch (e: Exception) { 0 }
+            return try { val f = plainScan(name, "scanview") ?: return 0; android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { android.graphics.pdf.PdfRenderer(it).use { r -> r.pageCount } } } catch (e: Exception) { 0 }
         }
         /** Opens the PDF in whatever PDF app is installed. */
         @JavascriptInterface fun openScan(name: String) {
             if (!unlocked) return
-            val f = scanFile(name) ?: return
+            val f = try { plainScan(name, "share") } catch (e: Exception) { toast("Could not open: ${e.message}"); null } ?: return
+            main.postDelayed({ f.delete() }, 10 * 60_000L)
             runOnUiThread {
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
                 try {
@@ -510,7 +549,7 @@ class MainActivity : FragmentActivity() {
         }
         @JavascriptInterface fun deleteScan(name: String) {
             if (!unlocked) return
-            scanFile(name)?.delete()
+            scanFile(name)?.delete(); File(File(cacheDir, "scanview"), name).delete(); File(File(cacheDir, "share"), name).delete()
             try { val o = JSONObject(prefs.getString("scan_titles", "{}") ?: "{}"); if (o.has(name)) { o.remove(name); prefs.edit().putString("scan_titles", o.toString()).apply() } } catch (e: Exception) {}
         }
 
@@ -523,6 +562,7 @@ class MainActivity : FragmentActivity() {
             val e = Vault.fromJson("[$json]").first()
             require(JSONArray(e.history).length() <= 30) { "History too long" }
             require(e.name.length <= 200 && e.secret.length <= 500 && e.link.length <= 500 && e.username.length <= 300) { "Entry too long" }
+            require(e.totp.length <= 300) { "2FA secret too long" }
             synchronized(entries) {
                 val i = entries.indexOfFirst { it.id == e.id }
                 if (i >= 0) entries[i] = e else entries.add(e)
@@ -571,11 +611,14 @@ class MainActivity : FragmentActivity() {
         }
 
         @JavascriptInterface fun chooseFolder() { runOnUiThread { pickFolder.launch(treeUri) } }
-        @JavascriptInterface fun lockNow() { runOnUiThread { if (unlocked) { unlocked = false; synchronized(entries) { entries.clear() }; emit("locked", JSONObject()) } } }
+        @JavascriptInterface fun lockNow() { runOnUiThread { if (unlocked) { wipeTemp(); unlocked = false; synchronized(entries) { entries.clear() }; emit("locked", JSONObject()) } } }
         @JavascriptInterface fun pickImportFile() { if (unlocked) runOnUiThread { pickImport.launch(arrayOf("*/*")) } }
         @JavascriptInterface fun setSetting(key: String, v: Int) {
-            val ok = when (key) { "auto_lock_s" -> v in setOf(0, 15, 30, 60, 300); "clip_s" -> v in setOf(0, 15, 30, 60, 120); "theme" -> v in 0..2; "accent" -> v in 0..4; else -> false }
-            if (ok) prefs.edit().putInt(key, v).apply()
+            val ok = when (key) { "auto_lock_s" -> v in setOf(0, 15, 30, 60, 300); "clip_s" -> v in setOf(0, 15, 30, 60, 120); "theme" -> v in 0..2; "accent" -> v in 0..4; "secure" -> v in 0..1; "widget_names" -> v in 0..1; else -> false }
+            if (!ok) return
+            if (key == "secure") { prefs.edit().putBoolean("secure", v == 1).apply(); runOnUiThread { applySecure() } }
+            else if (key == "widget_names") { prefs.edit().putBoolean("widget_names", v == 1).apply(); DatesWidget.refresh(this@MainActivity) }
+            else prefs.edit().putInt(key, v).apply()
         }
         @JavascriptInterface fun scanTitles(): String = prefs.getString("scan_titles", "{}") ?: "{}"
         @JavascriptInterface fun renameScan(name: String, title: String) = safe {
