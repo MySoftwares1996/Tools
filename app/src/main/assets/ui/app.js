@@ -38,7 +38,7 @@
   }
   function loadAll() { loadEntries(); loadNotes(); loadDates(); loadCards(); }
   function loadEntries() { try { S.entries = JSON.parse(N.list()); } catch (e) { S.entries = []; } }
-  function refreshInfo() { try { S.info = JSON.parse(N.state()); } catch (e) { S.info = {}; } }
+  function refreshInfo() { try { S.info = JSON.parse(N.state()); } catch (e) { S.info = {}; } applyTheme(); }
   function loadCards() { try { S.cards = JSON.parse(N.cards()); } catch (e) { S.cards = []; } }
   var KINDS = { aadhaar: ['🪪', 'Aadhaar'], pan: ['💳', 'PAN card'], licence: ['🚗', 'Driving licence'], passport: ['🛂', 'Passport'],
     voter: ['🗳️', 'Voter ID'], photo: ['🖼️', 'Photo'], other: ['📄', 'Other'] };
@@ -169,6 +169,14 @@
     p.then(function () { closeEditor(); cfg.done(pages); }, function () { cfg.busy = false; toast('Something went wrong'); });
   }
 
+  /* ---------- theme ---------- */
+  var ACCENTS = ['#6c7ae0', '#2a9d8f', '#d6647f', '#d98a1f', '#4a9d5b'];
+  function applyTheme() {
+    var t = S.info.theme || 0, h = document.documentElement;
+    var dark = t === 2 || (t === 0 && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    h.setAttribute('data-mode', dark ? 'dark' : 'light');
+    if (S.info.accent) h.setAttribute('data-accent', S.info.accent); else h.removeAttribute('data-accent');
+  }
   /* ---------- settings ---------- */
   function settingsHTML() {
     var i = S.info;
@@ -177,6 +185,9 @@
     }
     return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
       '<h1 style="font-size:30px;margin-top:12px">Settings</h1>' +
+      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🎨 Appearance</h3>' +
+        chips('theme', i.theme || 0, [[0, 'Auto'], [1, 'Light'], [2, 'Dark']]) +
+        '<div class="chips" style="margin-top:12px">' + ACCENTS.map(function (c, k) { return '<button class="swatch' + ((i.accent || 0) === k ? ' on' : '') + '" style="background:' + c + '" data-a="setS" data-k="accent" data-v="' + k + '" aria-label="Accent colour ' + (k + 1) + '"></button>'; }).join('') + '</div></div>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🔒 Lock after leaving the app</h3><p class="sub" style="white-space:normal;margin:0 0 10px">How long Tools can stay in the background before it asks for your fingerprint or PIN again.</p>' +
         chips('auto_lock_s', i.autoLockSec == null ? 30 : i.autoLockSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [300, '5 min'], [0, 'Never']]) + '</div>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📋 Clear copied passwords</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Passwords and PINs you copy are wiped from the clipboard after:</p>' +
@@ -633,7 +644,7 @@
     if (m) { m.remove(); return; }
     var d = document.createElement('div'); d.id = 'menuBox'; d.className = 'menu';
     var n = audit().bad;
-    d.innerHTML = '<button data-a="goSettings">Settings</button><button data-a="goSecurity">Security check' + (n ? ' (' + n + ' to fix)' : '') + '</button><button data-a="goBackup">Backup &amp; restore</button>' +
+    d.innerHTML = '<button data-a="lockNow">🔒 Lock now</button><button data-a="goSettings">Settings</button><button data-a="goSecurity">Security check' + (n ? ' (' + n + ' to fix)' : '') + '</button><button data-a="goBackup">Backup &amp; restore</button>' +
       '<button data-a="checkUpd">Check for updates (v' + esc(S.info.versionName) + ' · ui ' + esc(S.info.uiVersion) + ')</button>';
     document.body.appendChild(d);
   }
@@ -704,7 +715,8 @@
         done: function (pages) { if (N.replaceImage(id, pages[0])) { toast('Photo updated'); refreshSlots(); } } });
     },
     goSettings: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('settings'); },
-    setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); S.info[t.dataset.k === 'auto_lock_s' ? 'autoLockSec' : 'clipSec'] = parseInt(t.dataset.v, 10); go('settings'); toast('Saved'); },
+    setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); S.info[{ auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent' }[t.dataset.k]] = parseInt(t.dataset.v, 10); applyTheme(); go('settings'); },
+    lockNow: function () { N.lockNow(); },
     importPick: function () { N.pickImportFile(); },
     importGo: function () {
       var rows = S.importRows || []; rows.forEach(function (e) { N.upsert(JSON.stringify(e)); });
@@ -866,11 +878,11 @@
     var d = {}; try { d = JSON.parse(payload || '{}'); } catch (e) {}
     switch (event) {
       case 'unlocked':
-        S.info = d; loadAll(); N.cleanMedia();
+        S.info = d; applyTheme(); loadAll(); N.cleanMedia();
         go(!d.onboarded && S.entries.length === 0 && !d.broken ? 'welcome' : 'vault');
         if (d.broken) setTimeout(function () { banner('Saved data could not be read. Restore from a backup; nothing was overwritten.', 'Restore', 'restorePick'); }, 50);
         break;
-      case 'locked': draft = null; S.entries = []; S.cards = []; S.notes = []; S.dates = []; S.qr = null; S.info = {}; S.checked = false; go('lock'); break;
+      case 'locked': try { if (E && E.cancel) E.cancel(); } catch (x) {} closeEditor(); closeViewer(); draft = null; S.entries = []; S.cards = []; S.notes = []; S.dates = []; S.qr = null; refreshInfo(); S.checked = false; go('lock'); break;
       case 'folder': S.info.folderName = d.name; if (S.screen === 'backup') go('backup'); break;
       case 'backup': S.info.lastBackup = d.lastBackup || S.info.lastBackup; toast(d.message); if (S.screen === 'backup') go('backup'); break;
       case 'autobackup': toast(d.message); refreshInfo(); if (S.screen === 'backup') go('backup'); break;
@@ -903,6 +915,14 @@
       if (overlay.innerHTML) { closeOverlay(); return true; }
       var m = document.getElementById('menuBox'); if (m) { m.remove(); return true; }
       if (S.screen === 'backup' || S.screen === 'security' || S.screen === 'settings') { A.back(); return true; }
+      if (S.screen === 'vault') {
+        // step out one level at a time: search -> filter -> other tab -> Vault tab -> (press again to exit)
+        if (S.q) { S.q = ''; renderList(); var si = document.getElementById('q'); if (si) si.value = ''; var cl = document.getElementById('clr'); if (cl) cl.classList.add('hidden'); return true; }
+        if (S.tab === 'vault' && S.filter !== 'all') { S.filter = 'all'; renderList(); return true; }
+        if (S.tab !== 'vault') { S.tab = 'vault'; S.q = ''; go('vault'); return true; }
+        var now = Date.now();
+        if (now - (window.__lastBack || 0) > 2000) { window.__lastBack = now; toast('Press back again to exit'); return true; }
+      }
       return false;
     }
   };

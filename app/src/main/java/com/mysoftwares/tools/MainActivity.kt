@@ -261,7 +261,7 @@ class MainActivity : FragmentActivity() {
         .put("unlocked", unlocked).put("versionName", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
         .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
         .put("broken", vaultBroken).put("historyKeep", prefs.getInt("history_keep", Config.HISTORY_KEEP_DEFAULT))
-            .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt()))
+            .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt())).put("theme", prefs.getInt("theme", 0)).put("accent", prefs.getInt("accent", 0))
         .put("autoOn", prefs.getBoolean("auto_on", false)).put("autoDays", prefs.getInt("auto_days", 1))
         .put("lastAuto", prefs.getLong("last_auto", 0)).put("lastAutoMsg", prefs.getString("last_auto_msg", "") ?: "").put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
@@ -405,7 +405,7 @@ class MainActivity : FragmentActivity() {
                     .addOnFailureListener { if (it.message?.contains("cancel", true) != true) toast("Scanner unavailable: ${it.message}") }
             }
         }
-        @JavascriptInterface fun scanDocument() { runOnUiThread { startScanner(20) { docScan.launch(it) } } }
+        @JavascriptInterface fun scanDocument() { if (unlocked) runOnUiThread { startScanner(20) { docScan.launch(it) } } }
         /** Auto-crop scanner for one ID card side; the result arrives as an "image" event for this slot. */
         @JavascriptInterface fun scanIdPhoto(slot: String) {
             if (!unlocked) return
@@ -413,12 +413,14 @@ class MainActivity : FragmentActivity() {
             runOnUiThread { startScanner(1) { idScan.launch(it) } }
         }
         @JavascriptInterface fun scanPage(i: Int): String {
+            if (!unlocked) return ""
             val f = File(workDir, "page_$i.jpg"); return if (f.isFile) dataUrl(f.readBytes()) else ""
         }
         @JavascriptInterface fun putPage(i: Int, url: String) = safe {
             File(workDir, "out_$i.jpg").writeBytes(Base64.decode(url.substringAfter("base64,"), Base64.NO_WRAP))
         }
         @JavascriptInterface fun finishPdf(count: Int) {
+            if (!unlocked) return
             lifecycleScope.launch {
                 try {
                     val name = withContext(Dispatchers.IO) { buildPdf(count) }
@@ -441,6 +443,7 @@ class MainActivity : FragmentActivity() {
             } catch (e: Exception) { toast("Could not save the edit: ${e.message}"); false }
         }
         @JavascriptInterface fun listScans(): String {
+            if (!unlocked) return "[]"
             val arr = JSONArray()
             scansDir.listFiles { f -> f.name.endsWith(".pdf") }?.sortedByDescending { it.lastModified() }?.forEach {
                 arr.put(JSONObject().put("name", it.name).put("size", it.length()).put("time", it.lastModified()))
@@ -448,6 +451,7 @@ class MainActivity : FragmentActivity() {
             return arr.toString()
         }
         @JavascriptInterface fun shareScan(name: String) {
+            if (!unlocked) return
             val f = scanFile(name) ?: return
             runOnUiThread {
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
@@ -458,6 +462,7 @@ class MainActivity : FragmentActivity() {
         }
         /** Renders page [i] of a saved scan so it can be viewed inside the app (no PDF app needed). Returns "" if it fails. */
         @JavascriptInterface fun scanPreview(name: String, i: Int): String {
+            if (!unlocked) return ""
             val f = scanFile(name) ?: return ""
             return try {
                 android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
@@ -476,11 +481,13 @@ class MainActivity : FragmentActivity() {
             } catch (e: Exception) { "" }
         }
         @JavascriptInterface fun scanPageCount(name: String): Int {
+            if (!unlocked) return 0
             val f = scanFile(name) ?: return 0
             return try { android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { android.graphics.pdf.PdfRenderer(it).use { r -> r.pageCount } } } catch (e: Exception) { 0 }
         }
         /** Opens the PDF in whatever PDF app is installed. */
         @JavascriptInterface fun openScan(name: String) {
+            if (!unlocked) return
             val f = scanFile(name) ?: return
             runOnUiThread {
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
@@ -490,6 +497,7 @@ class MainActivity : FragmentActivity() {
             }
         }
         @JavascriptInterface fun deleteScan(name: String) {
+            if (!unlocked) return
             scanFile(name)?.delete()
             try { val o = JSONObject(prefs.getString("scan_titles", "{}") ?: "{}"); if (o.has(name)) { o.remove(name); prefs.edit().putString("scan_titles", o.toString()).apply() } } catch (e: Exception) {}
         }
@@ -551,9 +559,10 @@ class MainActivity : FragmentActivity() {
         }
 
         @JavascriptInterface fun chooseFolder() { runOnUiThread { pickFolder.launch(treeUri) } }
+        @JavascriptInterface fun lockNow() { runOnUiThread { if (unlocked) { unlocked = false; synchronized(entries) { entries.clear() }; emit("locked", JSONObject()) } } }
         @JavascriptInterface fun pickImportFile() { if (unlocked) runOnUiThread { pickImport.launch(arrayOf("*/*")) } }
         @JavascriptInterface fun setSetting(key: String, v: Int) {
-            val ok = when (key) { "auto_lock_s" -> v in setOf(0, 15, 30, 60, 300); "clip_s" -> v in setOf(0, 15, 30, 60, 120); else -> false }
+            val ok = when (key) { "auto_lock_s" -> v in setOf(0, 15, 30, 60, 300); "clip_s" -> v in setOf(0, 15, 30, 60, 120); "theme" -> v in 0..2; "accent" -> v in 0..4; else -> false }
             if (ok) prefs.edit().putInt(key, v).apply()
         }
         @JavascriptInterface fun scanTitles(): String = prefs.getString("scan_titles", "{}") ?: "{}"
