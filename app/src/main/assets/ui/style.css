@@ -134,3 +134,9 @@ html{scrollbar-width:none}::-webkit-scrollbar{display:none}
 #toast button{background:none;border:0;color:#aab4ff;font-weight:600;font-size:15px;margin-left:14px;padding:4px 2px}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.fixpill{color:var(--danger);font-weight:600;cursor:pointer}
+.scorecard{display:flex;align-items:center;gap:16px}
+.score{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;font-size:20px;font-weight:600;flex:none;background:var(--pc)}
+.score.good{background:#d8f1e3;color:#1f7a4a}.score.mid{background:#faecd0;color:#8a5a00}.score.low{background:#f8d9de;color:#a3283d}
+.sec{cursor:pointer}

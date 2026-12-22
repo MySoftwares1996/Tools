@@ -87,6 +87,61 @@
     var bits = v.length * Math.log(pool || 1) / Math.LN2;
     return bits < 50 ? 'Weak' : bits < 80 ? 'Good' : 'Strong';
   }
+  /* ---------- security check (runs only on this phone; passwords are never shown) ---------- */
+  var COMMON = ['password', '123456', '12345678', '123456789', '12345', '1234567', '1234567890', 'qwerty', 'qwerty123', 'abc123', '111111', '000000',
+    '123123', 'letmein', 'welcome', 'admin', 'admin123', 'iloveyou', 'monkey', 'dragon', 'passw0rd', 'password1', '1q2w3e4r', 'sunshine', 'princess',
+    'football', 'login', 'india123', 'welcome1', 'test123', 'changeme', 'secret', 'master', 'hello123'];
+  var COMMON_WORDS = ['password', 'qwerty', 'welcome', 'admin', 'letmein', 'iloveyou', 'india', 'login', 'passw'];
+  var COMMON_PINS = ['0000', '1234', '1111', '2222', '4321', '1212', '2580', '123456', '000000', '111111', '654321', '121212', '112233'];
+  function weakReason(e) {
+    var v = e.secret || '';
+    if (e.type === 'BANK') {
+      if (!/^\d+$/.test(v) || v.length < 4) return 'Too short';
+      if (COMMON_PINS.indexOf(v) >= 0 || weakPin(v)) return 'Easy to guess';
+      return '';
+    }
+    var low = v.toLowerCase(), letters = low.replace(/[^a-z]/g, '');
+    if (v.length < 8) return 'Too short';
+    if (COMMON.indexOf(low) >= 0 || COMMON_WORDS.some(function (w) { return letters.indexOf(w) === 0 || letters === w; })) return 'Very common';
+    if (e.username && low === e.username.toLowerCase()) return 'Same as username';
+    if (strengthText(v, 'WEB') === 'Weak') return 'Easy to guess';
+    return '';
+  }
+  function audit() {
+    var groups = {}, weak = [], flagged = {};
+    S.entries.forEach(function (e) {
+      (groups[e.secret] = groups[e.secret] || []).push(e);
+      var r = weakReason(e); if (r) { weak.push({ e: e, why: r }); flagged[e.id] = 1; }
+    });
+    var reused = Object.keys(groups).map(function (k) { return groups[k]; }).filter(function (g) { return g.length > 1; });
+    reused.forEach(function (g) { g.forEach(function (e) { flagged[e.id] = 1; }); });
+    var bad = Object.keys(flagged).length, total = S.entries.length;
+    return { reused: reused, weak: weak, bad: bad, total: total, score: total ? Math.round(100 * (total - bad) / total) : 100 };
+  }
+  function securityHTML() {
+    var a = audit(), ok = a.bad === 0;
+    function row(e, note) {
+      return '<div class="card entry sec" data-a="fixEntry" data-id="' + esc(e.id) + '"><div class="head"><div class="avatar">' + (e.type === 'WEB' ? '🌐' : '🏦') + '</div>' +
+        '<div class="grow"><div class="name">' + esc(e.name) + '</div><div class="sub">' + esc(note) + '</div></div><div class="muted">›</div></div></div>';
+    }
+    var h = '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+      '<h1 style="font-size:30px;margin-top:12px">Security check</h1>' +
+      '<div class="card scorecard"><div class="score ' + (ok ? 'good' : a.score >= 60 ? 'mid' : 'low') + '">' + a.score + '%</div>' +
+      '<div><div class="name">' + (ok ? 'All good' : a.bad + ' of ' + a.total + ' need attention') + '</div>' +
+      '<div class="sub" style="white-space:normal">' + (a.total ? 'Checked on this phone only. Nothing is sent anywhere.' : 'Add some logins and PINs first.') + '</div></div></div>';
+    if (a.reused.length) {
+      h += '<div class="gh">Reused (' + a.reused.length + ')</div>';
+      a.reused.forEach(function (g) {
+        g.forEach(function (e) { h += row(e, 'Same secret as ' + g.filter(function (x) { return x.id !== e.id; }).map(function (x) { return x.name; }).join(', ')); });
+      });
+    }
+    if (a.weak.length) {
+      h += '<div class="gh">Weak (' + a.weak.length + ')</div>';
+      a.weak.forEach(function (w) { h += row(w.e, w.why); });
+    }
+    if (!ok) h += '<p class="muted" style="margin:14px 6px">Tap an item, then use 🎲 to generate a strong, unique password. Remember to change it on the website too.</p>';
+    return h;
+  }
   function genPanelHTML(type) {
     if (type === 'BANK') {
       return '<div class="gen"><small class="muted">PIN length</small><div class="chips">' + [4, 6, 8].map(function (n) {
@@ -113,7 +168,7 @@
   function go(screen) {
     S.screen = screen; closeOverlay();
     var mb = document.getElementById('menuBox'); if (mb) mb.remove();
-    var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML }[screen]();
+    var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML }[screen]();
     root.innerHTML = '<div class="screen">' + html + '</div>';
     window.scrollTo(0, 0); a11y(root);
     if (screen === 'vault') {
@@ -184,7 +239,8 @@
       return (S.filter === 'all' || e.type === S.filter) &&
         (!q || e.name.toLowerCase().indexOf(q) >= 0 || (e.username || '').toLowerCase().indexOf(q) >= 0);
     }).sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
-    document.getElementById('count').textContent = S.entries.length + ' saved';
+    var bad = audit().bad;
+    document.getElementById('count').innerHTML = S.entries.length + ' saved' + (bad ? ' · <a class="fixpill" data-a="goSecurity">⚠ ' + bad + ' to fix</a>' : '');
     document.getElementById('chips').innerHTML = [['all', 'All'], ['WEB', 'Websites'], ['BANK', 'Banking']].map(function (c) {
       return '<button class="chip' + (S.filter === c[0] ? ' on' : '') + '" data-a="filter" data-f="' + c[0] + '">' + c[1] + '</button>';
     }).join('');
@@ -385,7 +441,8 @@
     var m = document.getElementById('menuBox');
     if (m) { m.remove(); return; }
     var d = document.createElement('div'); d.id = 'menuBox'; d.className = 'menu';
-    d.innerHTML = '<button data-a="goBackup">Backup &amp; restore</button>' +
+    var n = audit().bad;
+    d.innerHTML = '<button data-a="goSecurity">Security check' + (n ? ' (' + n + ' to fix)' : '') + '</button><button data-a="goBackup">Backup &amp; restore</button>' +
       '<button data-a="checkUpd">Check for updates (v' + esc(S.info.versionName) + ' · ui ' + esc(S.info.uiVersion) + ')</button>';
     document.body.appendChild(d);
   }
@@ -441,6 +498,8 @@
       N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList(); updateBadge();
       toast('Date deleted', { label: 'Undo', fn: function () { S.dates = before; N.saveDates(JSON.stringify(S.dates)); renderList(); updateBadge(); } });
     },
+    goSecurity: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('security'); },
+    fixEntry: function (t) { S.tab = 'vault'; go('vault'); var e = find(t.dataset.id); if (e) entrySheet(e); },
     clearQ: function () { S.q = ''; var q = document.getElementById('q'); q.value = ''; document.getElementById('clr').classList.add('hidden'); renderList(); q.focus(); },
     toggleSecret: function () { var f = document.getElementById('f_secret'); f.type = f.type === 'password' ? 'text' : 'password'; },
     gopt: function (t) {
@@ -601,7 +660,7 @@
     back: function () {
       if (overlay.innerHTML) { closeOverlay(); return true; }
       var m = document.getElementById('menuBox'); if (m) { m.remove(); return true; }
-      if (S.screen === 'backup') { A.back(); return true; }
+      if (S.screen === 'backup' || S.screen === 'security') { A.back(); return true; }
       return false;
     }
   };
