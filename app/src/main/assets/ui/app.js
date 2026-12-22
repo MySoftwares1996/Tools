@@ -221,6 +221,11 @@
       h += '<div class="gh">Weak (' + a.weak.length + ')</div>';
       a.weak.forEach(function (w) { h += row(w.e, w.why); });
     }
+    var keep = S.info.historyKeep == null ? 5 : S.info.historyKeep;
+    h += '<div class="gh">Password history</div><div class="card"><div class="sub" style="white-space:normal;margin-bottom:10px">When you change a password or PIN, the old one is kept (encrypted) so you can find it if the change goes wrong. Keep the last:</div><div class="chips">' +
+      [[0, 'Off'], [3, '3'], [5, '5'], [10, '10']].map(function (o) {
+        return '<button class="chip' + (keep === o[0] ? ' on' : '') + '" data-a="histKeep" data-n="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
+      '</div><div class="sub" style="white-space:normal;margin-top:8px">Lowering this trims older ones the next time you save that login.</div></div>';
     if (!ok) h += '<p class="muted" style="margin:14px 6px">Tap an item, then use 🎲 to generate a strong, unique password. Remember to change it on the website too.</p>';
     return h;
   }
@@ -445,7 +450,7 @@
       '<input class="in" id="f_user" placeholder="Username" value="' + esc(e && e.username) + '" autocapitalize="none"></div>' +
       '<div class="pwrow"><input class="in" id="f_secret" type="password" placeholder="' + (t === 'WEB' ? 'Password' : 'Login PIN') + '" value="' + esc(e && e.secret) + '"' +
       (t === 'BANK' ? ' inputmode="numeric"' : '') + '><button class="icon" data-a="toggleSecret" title="Show">👁</button></div>' +
-      '<div id="genBox">' + genPanelHTML(t) + '</div>' +
+      '<div id="genBox">' + genPanelHTML(t) + '</div>' + histHTML(e) +
       '<div class="actions">' + (e ? '<button class="btn danger" data-a="del" data-id="' + esc(e.id) + '">Delete</button>' : '') +
       '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button></div>');
     overlay.dataset.type = t; showStrength(); if (!e) focusField('f_name');
@@ -512,6 +517,17 @@
         return '<div class="slot"><img data-img="' + esc(c[s]) + '" alt=""><button class="btn ghost" data-a="shareImg" data-f="' + esc(c[s]) + '">Share photo</button></div>'; }).join('') +
       '<div class="actions"><button class="btn ghost" data-a="close">Close</button><button class="btn" data-a="editCard" data-id="' + esc(c.id) + '">Edit</button></div>');
     loadImgs(overlay);
+  }
+  var curEntry = null;
+  function histHTML(e) {
+    curEntry = e;
+    if (!e || !e.history || !e.history.length) return '';
+    return '<button class="btn ghost" data-a="histToggle" style="margin-bottom:10px">🕘 Previous ' + (e.type === 'WEB' ? 'passwords' : 'PINs') + ' (' + e.history.length + ')</button>' +
+      '<div id="hist" class="hidden">' + e.history.map(function (h, i) {
+        return field(new Date(h.t).toLocaleString(), '<span data-n="0" id="hv' + i + '">••••••••</span>',
+          '<button class="icon" data-a="histShow" data-i="' + i + '" aria-label="Show or hide">👁</button><button class="icon" data-a="histCopy" data-i="' + i + '" aria-label="Copy">⧉</button>' +
+          '<button class="btn ghost" data-a="histUse" data-i="' + i + '" style="padding:7px 12px;font-size:13px">Use</button>');
+      }).join('') + '</div>';
   }
   function pwSheet(confirm, action) {
     sheet('<h2>' + (confirm ? 'Set backup password' : 'Backup password') + '</h2>' +
@@ -596,6 +612,11 @@
       openEditor({ title: 'Filter photo', count: 1, filter: 'original', load: function () { return N.getImage(id); },
         done: function (pages) { if (N.replaceImage(id, pages[0])) { toast('Photo updated'); refreshSlots(); } } });
     },
+    histToggle: function () { document.getElementById('hist').classList.toggle('hidden'); },
+    histShow: function (t) { var el = document.getElementById('hv' + t.dataset.i), on = el.dataset.n === '1'; el.textContent = on ? '••••••••' : curEntry.history[t.dataset.i].s; el.dataset.n = on ? '0' : '1'; },
+    histCopy: function (t) { N.copy('Old password', curEntry.history[t.dataset.i].s, true); },
+    histUse: function (t) { var f = document.getElementById('f_secret'); f.value = curEntry.history[t.dataset.i].s; f.type = 'text'; showStrength(); toast('Old password filled in. Save to keep it.'); },
+    histKeep: function (t) { var n = parseInt(t.dataset.n, 10); N.setHistoryKeep(n); S.info.historyKeep = n; go('security'); toast(n ? 'Keeping the last ' + n + ' passwords' : 'Password history is off'); },
     clearQ: function () { S.q = ''; var q = document.getElementById('q'); q.value = ''; document.getElementById('clr').classList.add('hidden'); renderList(); q.focus(); },
     toggleSecret: function () { var f = document.getElementById('f_secret'); f.type = f.type === 'password' ? 'text' : 'password'; },
     gopt: function (t) {
@@ -683,9 +704,13 @@
     save: function (t) {
       var type = t.dataset.t, name = val('f_name').trim(), secret = val('f_secret');
       if (!name || !secret) return toast('Name and ' + (type === 'WEB' ? 'password' : 'PIN') + ' are required');
+      var old = t.dataset.id ? find(t.dataset.id) : null, keep = S.info.historyKeep == null ? 5 : S.info.historyKeep;
+      var hist = old && old.history ? old.history.slice() : [];
+      if (old && old.secret !== secret) hist.unshift({ s: old.secret, t: Date.now() });   // remember the password being replaced
+      hist = keep > 0 ? hist.slice(0, keep) : [];
       var e = {
         id: t.dataset.id || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
-        type: type, name: name, secret: secret,
+        type: type, name: name, secret: secret, history: hist,
         link: type === 'WEB' ? val('f_link').trim() : '', username: type === 'WEB' ? val('f_user').trim() : ''
       };
       N.upsert(JSON.stringify(e)); loadEntries(); closeOverlay(); renderList();

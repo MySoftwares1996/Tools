@@ -249,7 +249,7 @@ class MainActivity : FragmentActivity() {
     private fun stateJson() = JSONObject()
         .put("unlocked", unlocked).put("versionName", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
         .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
-        .put("broken", vaultBroken)
+        .put("broken", vaultBroken).put("historyKeep", prefs.getInt("history_keep", Config.HISTORY_KEEP_DEFAULT))
         .put("autoOn", prefs.getBoolean("auto_on", false)).put("autoDays", prefs.getInt("auto_days", 1))
         .put("lastAuto", prefs.getLong("last_auto", 0)).put("lastAutoMsg", prefs.getString("last_auto_msg", "") ?: "").put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
@@ -453,6 +453,7 @@ class MainActivity : FragmentActivity() {
         @JavascriptInterface fun upsert(json: String) = safe {
             if (!unlocked || vaultBroken) return@safe
             val e = Vault.fromJson("[$json]").first()
+            require(JSONArray(e.history).length() <= 30) { "History too long" }
             require(e.name.length <= 200 && e.secret.length <= 500 && e.link.length <= 500 && e.username.length <= 300) { "Entry too long" }
             synchronized(entries) {
                 val i = entries.indexOfFirst { it.id == e.id }
@@ -464,6 +465,7 @@ class MainActivity : FragmentActivity() {
             if (!unlocked || vaultBroken) return@safe
             synchronized(entries) { entries.removeAll { it.id == id }; vault.save(entries.toList()) }
         }
+        @JavascriptInterface fun setHistoryKeep(n: Int) { prefs.edit().putInt("history_keep", n.coerceIn(0, 20)).apply() }
         @JavascriptInterface fun finishOnboarding() { prefs.edit().putBoolean("onboarded", true).apply() }
 
         @JavascriptInterface fun copy(label: String, value: String, sensitive: Boolean) {
