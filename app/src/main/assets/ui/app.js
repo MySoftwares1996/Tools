@@ -12,9 +12,29 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function toast(msg) {
+  function toast(msg, action) {
     toastEl.textContent = msg; toastEl.classList.add('on');
-    clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.classList.remove('on'); }, 2600);
+    toastEl.classList.toggle('act', !!action);
+    if (action) {
+      var b = document.createElement('button'); b.textContent = action.label;
+      b.onclick = function () { clearTimeout(toast.t); toastEl.classList.remove('on'); action.fn(); };
+      toastEl.appendChild(b);
+    }
+    clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.classList.remove('on'); }, action ? 6000 : 2600);
+  }
+  var LABELS = { edit: 'Edit', open: 'Open and fill', copyUser: 'Copy username', copySecret: 'Copy secret', reveal: 'Show or hide',
+    menu: 'Menu', toggleSecret: 'Show or hide', shareScan: 'Share', delScan: 'Delete scan', copyNum: 'Copy number', revealNum: 'Show or hide', clearQ: 'Clear search' };
+  function a11y(root) {
+    [].forEach.call((root || document).querySelectorAll('button[data-a]'), function (b) {
+      if (!b.getAttribute('aria-label') && LABELS[b.dataset.a] && !/[A-Za-z]{3}/.test(b.textContent)) b.setAttribute('aria-label', LABELS[b.dataset.a]);
+    });
+  }
+  function focusField(id) { var el = document.getElementById(id); if (el) setTimeout(function () { el.focus(); }, 350); }
+  function updateBadge() {
+    var n = S.dates.filter(function (d) { return nextOcc(d).days <= 7; }).length;
+    var b = document.querySelector('[data-t=dates]'); if (!b) return;
+    var i = b.querySelector('.badge'); if (i) i.remove();
+    if (n) { i = document.createElement('i'); i.className = 'badge'; i.textContent = n; b.appendChild(i); }
   }
   function loadAll() { loadEntries(); loadNotes(); loadDates(); loadCards(); }
   function loadEntries() { try { S.entries = JSON.parse(N.list()); } catch (e) { S.entries = []; } }
@@ -71,18 +91,21 @@
     if (type === 'BANK') {
       return '<div class="gen"><small class="muted">PIN length</small><div class="chips">' + [4, 6, 8].map(function (n) {
         return '<button class="chip' + (G.pinLen === n ? ' on' : '') + '" data-a="pinlen" data-l="' + n + '">' + n + ' digits</button>';
-      }).join('') + '</div><div class="genrow"><span id="strength" class="muted"></span><button class="btn" data-a="gen">🎲 Generate PIN</button></div></div>';
+      }).join('') + '</div><div class="meter"><i id="meterfill"></i></div><div class="genrow"><span id="strength" class="muted"></span><button class="btn" data-a="gen">🎲 Generate PIN</button></div></div>';
     }
     var len = G.len || 16;
     return '<div class="gen"><small class="muted">Length: <b id="g_len_v">' + len + '</b></small>' +
       '<input type="range" id="g_len" min="8" max="32" value="' + len + '"><div class="chips wrap">' +
       [['upper', 'A-Z'], ['lower', 'a-z'], ['digits', '0-9'], ['symbols', '#$%']].map(function (o) {
         return '<button class="chip' + (G[o[0]] ? ' on' : '') + '" data-a="gopt" data-o="' + o[0] + '">' + o[1] + '</button>';
-      }).join('') + '</div><div class="genrow"><span id="strength" class="muted"></span><button class="btn" data-a="gen">🎲 Generate password</button></div></div>';
+      }).join('') + '</div><div class="meter"><i id="meterfill"></i></div><div class="genrow"><span id="strength" class="muted"></span><button class="btn" data-a="gen">🎲 Generate password</button></div></div>';
   }
   function showStrength() {
     var el = document.getElementById('strength'), f = document.getElementById('f_secret'); if (!el || !f) return;
-    el.textContent = strengthText(f.value, overlay.dataset.type);
+    var t = strengthText(f.value, overlay.dataset.type); el.textContent = t;
+    var m = document.getElementById('meterfill'); if (!m) return;
+    var lvl = { 'Weak': [33, 'var(--danger)'], 'Easy to guess': [25, 'var(--danger)'], 'Good': [66, '#e0a23a'], 'Strong': [100, '#4cae7a'], '✓ Looks good': [100, '#4cae7a'] }[t] || [0, 'transparent'];
+    m.style.width = lvl[0] + '%'; m.style.background = lvl[1];
   }
   function find(id) { return S.entries.filter(function (e) { return e.id === id; })[0]; }
 
@@ -92,9 +115,10 @@
     var mb = document.getElementById('menuBox'); if (mb) mb.remove();
     var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML }[screen]();
     root.innerHTML = '<div class="screen">' + html + '</div>';
-    window.scrollTo(0, 0);
+    window.scrollTo(0, 0); a11y(root);
     if (screen === 'vault') {
-      renderList();
+      var le = document.getElementById('list'); le.classList.add('stagger'); setTimeout(function () { le.classList.remove('stagger'); }, 700);
+      renderList(); updateBadge();
       if (!S.checked) { S.checked = true; N.checkUpdates(false); }
     }
   }
@@ -119,7 +143,8 @@
     var navs = [['vault', '🔐', 'Vault'], ['notes', '📝', 'Notes'], ['dates', '🎂', 'Dates'], ['ids', '🪪', 'IDs'], ['scan', '📷', 'Scan']];
     return '<div class="top"><div class="grow"><h1>' + titles[S.tab] + '</h1><div class="muted" id="count"></div></div>' +
       '<button class="circle" data-a="menu">•••</button></div><div id="bannerBox"></div>' +
-      (searchable ? '<input class="search" id="q" placeholder="Search" autocomplete="off" value="' + esc(S.q) + '">' : '') +
+      (searchable ? '<div class="sw"><input class="search" id="q" placeholder="Search" autocomplete="off" value="' + esc(S.q) + '">' +
+        '<button class="clr' + (S.q ? '' : ' hidden') + '" id="clr" data-a="clearQ">✕</button></div>' : '') +
       (S.tab === 'vault' ? '<div class="chips" id="chips"></div>' : '') + '<div id="list"></div>' +
       (S.tab !== 'scan' ? '<button class="fab" data-a="add">＋ Add</button>' : '') +
       '<nav class="nav">' + navs.map(function (n) {
@@ -178,17 +203,20 @@
       return '<div class="card note" data-a="editNote" data-id="' + esc(n.id) + '"><div class="name">' + esc(n.title || 'Untitled') + '</div>' +
         '<div class="sub clamp">' + esc((n.body || '').slice(0, 160)) + '</div>' +
         '<div class="sub" style="margin-top:8px;font-size:12px">' + new Date(n.updated || Date.now()).toLocaleDateString() + '</div></div>';
-    }).join('') : empty('📝', 'No notes yet', 'Tap Add to write one. Notes are encrypted.');
+    }).join('') : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('📝', 'No notes yet', 'Tap Add to write one. Notes are encrypted.');
   }
   function renderDates() {
     var items = S.dates.map(function (d) { var o = nextOcc(d); return { d: d, o: o }; })
       .sort(function (a, b) { return a.o.days - b.o.days; });
     document.getElementById('count').textContent = S.dates.length + ' saved';
+    var lastGroup = '';
+    function group(days) { return days === 0 ? 'Today' : days <= 7 ? 'Next 7 days' : days <= 30 ? 'This month' : 'Later'; }
     document.getElementById('list').innerHTML = items.length ? items.map(function (x) {
       var d = x.d, days = x.o.days, bd = d.kind === 'birthday';
+      var g = group(days), head = g !== lastGroup ? '<div class="gh">' + g + '</div>' : ''; lastGroup = g;
       var when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : 'In ' + days + ' days';
       var age = bd && d.year ? ' · turns ' + (x.o.date.getFullYear() - d.year) : '';
-      return '<div class="card entry" data-a="editDate" data-id="' + esc(d.id) + '" style="cursor:pointer"><div class="head">' +
+      return head + '<div class="card entry" data-a="editDate" data-id="' + esc(d.id) + '" style="cursor:pointer"><div class="head">' +
         '<div class="avatar">' + (bd ? '🎂' : '⭐') + '</div><div class="grow"><div class="name">' + esc(d.title) + '</div>' +
         '<div class="sub">' + d.day + ' ' + MONTHS[d.month - 1] + age + '</div></div>' +
         '<div class="pill' + (days <= 1 ? ' hot' : '') + '">' + when + '</div></div></div>';
@@ -249,8 +277,25 @@
     overlay.innerHTML = '';
   }
   function sheet(html) {
-    overlay.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet">' + html + '</div></div>';
+    overlay.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet"><div class="grab"></div>' + html + '</div></div>';
+    a11y(overlay);
   }
+  /* drag the handle down to close a sheet */
+  var drag = null;
+  document.addEventListener('touchstart', function (e) {
+    var g = e.target.closest && e.target.closest('.grab'); if (!g) return;
+    drag = { y: e.touches[0].clientY, el: g.parentNode, dy: 0 }; drag.el.style.transition = 'none';
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!drag) return; drag.dy = Math.max(0, e.touches[0].clientY - drag.y); drag.el.style.transform = 'translateY(' + drag.dy + 'px)';
+  }, { passive: true });
+  document.addEventListener('touchend', function () {
+    if (!drag) return; var d = drag; drag = null;
+    if (d.dy > 110) closeOverlay(); else { d.el.style.transition = 'transform .25s'; d.el.style.transform = ''; }
+  });
+  document.addEventListener('focusin', function (e) {
+    if (e.target.matches && e.target.matches('input,textarea,select')) setTimeout(function () { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
+  });
   function entrySheet(e) {
     var t = e ? e.type : 'WEB';
     sheet('<h2>' + (e ? 'Edit' : 'Add new') + '</h2>' +
@@ -265,13 +310,14 @@
       '<div id="genBox">' + genPanelHTML(t) + '</div>' +
       '<div class="actions">' + (e ? '<button class="btn danger" data-a="del" data-id="' + esc(e.id) + '">Delete</button>' : '') +
       '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button></div>');
-    overlay.dataset.type = t; showStrength();
+    overlay.dataset.type = t; showStrength(); if (!e) focusField('f_name');
   }
   function noteSheet(n) {
     sheet('<h2>' + (n ? 'Edit note' : 'New note') + '</h2><input class="in" id="n_title" placeholder="Title" value="' + esc(n && n.title) + '">' +
       '<textarea class="in" id="n_body" rows="10" placeholder="Write something…">' + esc(n && n.body) + '</textarea>' +
       '<div class="actions">' + (n ? '<button class="btn danger" data-a="delNote" data-id="' + esc(n.id) + '">Delete</button>' : '') +
       '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="saveNote" data-id="' + esc(n ? n.id : '') + '">Save</button></div>');
+    if (!n) focusField('n_title');
   }
   function dateSheet(d) {
     var kind = d ? d.kind : 'birthday', rem = d ? d.remind : [0, 1];
@@ -287,7 +333,7 @@
         return '<button class="chip' + (rem.indexOf(o[0]) >= 0 ? ' on' : '') + '" data-a="remToggle" data-r="' + o[0] + '">' + o[1] + '</button>';
       }).join('') + '</div><div class="actions">' + (d ? '<button class="btn danger" data-a="delDate" data-id="' + esc(d.id) + '">Delete</button>' : '') +
       '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="saveDate" data-id="' + esc(d ? d.id : '') + '" data-k="' + kind + '">Save</button></div>');
-    overlay.dataset.kind = kind;
+    overlay.dataset.kind = kind; if (!d) focusField('d_title');
   }
   function loadImgs(box) {
     [].forEach.call(box.querySelectorAll('img[data-img]'), function (im, i) {
@@ -369,9 +415,10 @@
       N.saveNotes(JSON.stringify(S.notes)); closeOverlay(); renderList();
     },
     delNote: function (t) {
-      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Tap again to delete'; return; }
+      var before = S.notes.slice();
       S.notes = S.notes.filter(function (n) { return n.id !== t.dataset.id; });
       N.saveNotes(JSON.stringify(S.notes)); closeOverlay(); renderList();
+      toast('Note deleted', { label: 'Undo', fn: function () { S.notes = before; N.saveNotes(JSON.stringify(S.notes)); renderList(); } });
     },
     editDate: function (t) { dateSheet(S.dates.filter(function (d) { return d.id === t.dataset.id; })[0]); },
     dkind: function (t) {
@@ -389,10 +436,12 @@
       N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList();
     },
     delDate: function (t) {
-      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Tap again to delete'; return; }
+      var before = S.dates.slice();
       S.dates = S.dates.filter(function (d) { return d.id !== t.dataset.id; });
-      N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList();
+      N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList(); updateBadge();
+      toast('Date deleted', { label: 'Undo', fn: function () { S.dates = before; N.saveDates(JSON.stringify(S.dates)); renderList(); updateBadge(); } });
     },
+    clearQ: function () { S.q = ''; var q = document.getElementById('q'); q.value = ''; document.getElementById('clr').classList.add('hidden'); renderList(); q.focus(); },
     toggleSecret: function () { var f = document.getElementById('f_secret'); f.type = f.type === 'password' ? 'text' : 'password'; },
     gopt: function (t) {
       var o = t.dataset.o, on = Object.keys(CLS).filter(function (k) { return G[k]; });
@@ -487,8 +536,8 @@
       N.upsert(JSON.stringify(e)); loadEntries(); closeOverlay(); renderList();
     },
     del: function (t) {
-      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Tap again to delete'; return; }
-      N.remove(t.dataset.id); loadEntries(); closeOverlay(); renderList();
+      var gone = find(t.dataset.id); N.remove(t.dataset.id); loadEntries(); closeOverlay(); renderList();
+      toast('Deleted ' + gone.name, { label: 'Undo', fn: function () { N.upsert(JSON.stringify(gone)); loadEntries(); renderList(); } });
     },
     close: closeOverlay,
     scrim: function (t, ev) { if (ev.target === t) closeOverlay(); },
@@ -514,7 +563,7 @@
     if (t && A[t.dataset.a]) A[t.dataset.a](t, ev);
   });
   document.addEventListener('input', function (ev) {
-    if (ev.target.id === 'q') { S.q = ev.target.value; renderList(); }
+    if (ev.target.id === 'q') { S.q = ev.target.value; document.getElementById('clr').classList.toggle('hidden', !S.q); renderList(); }
     if (ev.target.id === 'g_len') { G.len = parseInt(ev.target.value, 10); document.getElementById('g_len_v').textContent = ev.target.value; }
     if (ev.target.id === 'f_secret') showStrength();
   });

@@ -113,3 +113,24 @@ html{scrollbar-width:none}::-webkit-scrollbar{display:none}
 .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .head .icon{width:36px;height:36px;font-size:18px}
 .pill{padding:5px 10px;font-size:12px}
+
+/* ---- polish ---- */
+.card{transition:transform .15s ease,box-shadow .2s}
+.card[data-a]:active,.entry .head:active{transform:scale(.985)}
+.stagger .card{animation:rise .4s cubic-bezier(.2,.8,.2,1) backwards}
+.stagger .card:nth-child(2){animation-delay:40ms}.stagger .card:nth-child(3){animation-delay:80ms}.stagger .card:nth-child(4){animation-delay:120ms}
+.stagger .card:nth-child(5){animation-delay:160ms}.stagger .card:nth-child(n+6){animation-delay:200ms}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.sw{position:relative}.sw .search{padding-right:44px}
+.clr{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:var(--field);color:var(--muted);width:30px;height:30px;border-radius:50%;font-size:13px}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--muted);opacity:.35;margin:-6px auto 14px;position:relative}
+.grab::before{content:'';position:absolute;inset:-14px -40px}   /* bigger touch area */
+.gh{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:14px 6px 8px}
+.meter{height:6px;border-radius:3px;background:var(--pc);overflow:hidden;margin:8px 0 2px}
+.meter i{display:block;height:100%;width:0;border-radius:3px;transition:width .3s,background .3s}
+.nav button{position:relative}
+.badge{position:absolute;top:2px;right:calc(50% - 22px);min-width:17px;height:17px;border-radius:9px;background:var(--danger);color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;padding:0 4px}
+#toast.act{pointer-events:auto}
+#toast button{background:none;border:0;color:#aab4ff;font-weight:600;font-size:15px;margin-left:14px;padding:4px 2px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
