@@ -183,6 +183,7 @@ class MainActivity : FragmentActivity() {
         web = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             settings.javaScriptEnabled = true
+            settings.textZoom = prefs.getInt("text_zoom", 100)
             settings.domStorageEnabled = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -267,7 +268,7 @@ class MainActivity : FragmentActivity() {
         .put("unlocked", unlocked).put("versionName", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
         .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
         .put("broken", vaultBroken).put("historyKeep", prefs.getInt("history_keep", Config.HISTORY_KEEP_DEFAULT))
-            .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt())).put("theme", prefs.getInt("theme", 0)).put("secure", prefs.getBoolean("secure", false)).put("widgetNames", prefs.getBoolean("widget_names", true)).put("accent", prefs.getInt("accent", 0))
+            .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt())).put("theme", prefs.getInt("theme", 0)).put("textZoom", prefs.getInt("text_zoom", 100)).put("secure", prefs.getBoolean("secure", false)).put("widgetNames", prefs.getBoolean("widget_names", true)).put("accent", prefs.getInt("accent", 0))
         .put("autoOn", prefs.getBoolean("auto_on", false)).put("autoDays", prefs.getInt("auto_days", 1))
         .put("lastAuto", prefs.getLong("last_auto", 0)).put("lastAutoMsg", prefs.getString("last_auto_msg", "") ?: "").put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
@@ -614,10 +615,11 @@ class MainActivity : FragmentActivity() {
         @JavascriptInterface fun lockNow() { runOnUiThread { if (unlocked) { wipeTemp(); unlocked = false; synchronized(entries) { entries.clear() }; emit("locked", JSONObject()) } } }
         @JavascriptInterface fun pickImportFile() { if (unlocked) runOnUiThread { pickImport.launch(arrayOf("*/*")) } }
         @JavascriptInterface fun setSetting(key: String, v: Int) {
-            val ok = when (key) { "auto_lock_s" -> v in setOf(0, 15, 30, 60, 300); "clip_s" -> v in setOf(0, 15, 30, 60, 120); "theme" -> v in 0..2; "accent" -> v in 0..4; "secure" -> v in 0..1; "widget_names" -> v in 0..1; else -> false }
+            val ok = when (key) { "auto_lock_s" -> v in setOf(0, 15, 30, 60, 300); "clip_s" -> v in setOf(0, 15, 30, 60, 120); "theme" -> v in 0..2; "accent" -> v in 0..4; "secure" -> v in 0..1; "widget_names" -> v in 0..1; "text_zoom" -> v in setOf(90, 100, 115, 130); else -> false }
             if (!ok) return
             if (key == "secure") { prefs.edit().putBoolean("secure", v == 1).apply(); runOnUiThread { applySecure() } }
             else if (key == "widget_names") { prefs.edit().putBoolean("widget_names", v == 1).apply(); DatesWidget.refresh(this@MainActivity) }
+            else if (key == "text_zoom") { prefs.edit().putInt(key, v).apply(); runOnUiThread { web.settings.textZoom = v } }
             else prefs.edit().putInt(key, v).apply()
         }
         @JavascriptInterface fun scanTitles(): String = prefs.getString("scan_titles", "{}") ?: "{}"

@@ -229,6 +229,8 @@
     }
     return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
       '<h1 style="font-size:30px;margin-top:12px">Settings</h1>' +
+      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🔤 Text size</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Make everything in Tools smaller or bigger.</p>' +
+        chips('text_zoom', i.textZoom || 100, [[90, 'Small'], [100, 'Normal'], [115, 'Large'], [130, 'Extra large']]) + '</div>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🎨 Appearance</h3>' +
         chips('theme', i.theme || 0, [[0, 'Auto'], [1, 'Light'], [2, 'Dark']]) +
         '<div class="chips" style="margin-top:12px">' + ACCENTS.map(function (c, k) { return '<button class="swatch' + ((i.accent || 0) === k ? ' on' : '') + '" style="background:' + c + '" data-a="setS" data-k="accent" data-v="' + k + '" aria-label="Accent colour ' + (k + 1) + '"></button>'; }).join('') + '</div></div>' +
@@ -909,7 +911,7 @@
         done: function (pages) { if (N.replaceImage(id, pages[0])) { toast('Photo updated'); refreshSlots(); } } });
     },
     goSettings: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('settings'); },
-    setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); var sv = parseInt(t.dataset.v, 10), sk = { auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent', secure: 'secure', widget_names: 'widgetNames' }[t.dataset.k];
+    setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); var sv = parseInt(t.dataset.v, 10), sk = { auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent', secure: 'secure', widget_names: 'widgetNames', text_zoom: 'textZoom' }[t.dataset.k];
       S.info[sk] = (sk === 'secure' || sk === 'widgetNames') ? sv === 1 : sv; applyTheme(); go('settings'); },
     lockNow: function () { N.lockNow(); },
     importPick: function () { N.pickImportFile(); },
