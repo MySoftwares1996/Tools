@@ -87,6 +87,88 @@
     var bits = v.length * Math.log(pool || 1) / Math.LN2;
     return bits < 50 ? 'Weak' : bits < 80 ? 'Good' : 'Strong';
   }
+  /* ---------- photo editor: filters + rotate, for scans (many pages -> PDF) and ID photos ---------- */
+  var E = null;
+  var FILTERS = [['original', 'Original'], ['auto', 'Auto'], ['gray', 'Gray'], ['bw', 'B&W'], ['vivid', 'Vivid']];
+  function clamp(v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+  function applyFilter(c, f) {
+    if (f === 'original') return;
+    var ctx = c.getContext('2d'), w = c.width, h = c.height, im = ctx.getImageData(0, 0, w, h), d = im.data, i, n = d.length;
+    if (f === 'gray') { for (i = 0; i < n; i += 4) { var g = .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]; d[i] = d[i + 1] = d[i + 2] = g; } }
+    else if (f === 'auto' || f === 'vivid') {
+      // stretch each colour channel on its own: removes the colour cast of paper and lamp light
+      var H = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)], tot = w * h, lo = [0, 0, 0], hi = [255, 255, 255], k;
+      for (i = 0; i < n; i += 4) { H[0][d[i]]++; H[1][d[i + 1]]++; H[2][d[i + 2]]++; }
+      for (k = 0; k < 3; k++) {
+        var acc = 0, v; for (v = 0; v < 255; v++) { acc += H[k][v]; if (acc > tot * .01) break; } lo[k] = v;
+        acc = 0; for (v = 255; v > 0; v--) { acc += H[k][v]; if (acc > tot * .01) break; } hi[k] = Math.max(v, lo[k] + 40);
+      }
+      var sat = f === 'vivid' ? 1.3 : 1.0;
+      for (i = 0; i < n; i += 4) {
+        var r = (d[i] - lo[0]) * 255 / (hi[0] - lo[0]), gg = (d[i + 1] - lo[1]) * 255 / (hi[1] - lo[1]), b = (d[i + 2] - lo[2]) * 255 / (hi[2] - lo[2]);
+        var y = .299 * r + .587 * gg + .114 * b;
+        d[i] = clamp(y + (r - y) * sat); d[i + 1] = clamp(y + (gg - y) * sat); d[i + 2] = clamp(y + (b - y) * sat);
+      }
+    } else if (f === 'bw') {
+      // estimate the paper brightness from a blurred, shrunken copy, then make text black and paper white
+      var sm = document.createElement('canvas'); sm.width = Math.max(8, w >> 4); sm.height = Math.max(8, h >> 4);
+      var sx = sm.getContext('2d'); sx.imageSmoothingQuality = 'high'; sx.drawImage(c, 0, 0, sm.width, sm.height);
+      var bgc = document.createElement('canvas'); bgc.width = w; bgc.height = h;
+      var bx = bgc.getContext('2d'); bx.imageSmoothingQuality = 'high'; bx.drawImage(sm, 0, 0, w, h);
+      var bg = bx.getImageData(0, 0, w, h).data;
+      for (i = 0; i < n; i += 4) {
+        var gy = .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2], bgy = .299 * bg[i] + .587 * bg[i + 1] + .114 * bg[i + 2] + 1;
+        var norm = Math.min(255, gy * 255 / bgy), o = clamp((norm - 140) * 255 / 90);
+        d[i] = d[i + 1] = d[i + 2] = o;
+      }
+    }
+    ctx.putImageData(im, 0, 0);
+  }
+  function renderTo(img, rot, filter, maxDim) {
+    var w = img.naturalWidth, h = img.naturalHeight, s = Math.min(1, maxDim / Math.max(w, h)), cw = Math.round(w * s), ch = Math.round(h * s);
+    var c = document.createElement('canvas'), swap = rot % 180 !== 0; c.width = swap ? ch : cw; c.height = swap ? cw : ch;
+    var x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+    x.translate(c.width / 2, c.height / 2); x.rotate(rot * Math.PI / 180); x.drawImage(img, -cw / 2, -ch / 2, cw, ch);
+    applyFilter(c, filter); return c;
+  }
+  function edImg(i) {
+    if (!E.imgs[i]) E.imgs[i] = new Promise(function (ok, no) {
+      var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { no(new Error('image')); };
+      im.src = E.load(i);
+    });
+    return E.imgs[i];
+  }
+  function edPreview() {
+    var stage = document.getElementById('edStage'); if (!stage) return;
+    edImg(E.idx).then(function (img) {
+      var c = renderTo(img, E.rots[E.idx] || 0, E.filter, 900); stage.innerHTML = ''; stage.appendChild(c);
+    }, function () { toast('Could not load the image'); });
+    document.getElementById('edPage').textContent = (E.idx + 1) + ' / ' + E.count;
+    [].forEach.call(document.querySelectorAll('#edFilters .chip'), function (b) { b.classList.toggle('on', b.dataset.f === E.filter); });
+  }
+  function openEditor(cfg) {
+    closeEditor();
+    E = { count: cfg.count || 1, idx: 0, filter: cfg.filter || 'original', rots: [], imgs: [], load: cfg.load, done: cfg.done, cancel: cfg.cancel, busy: false };
+    var d = document.createElement('div'); d.id = 'editor';
+    d.innerHTML = '<div class="ed-top"><button class="btn ghost" data-a="edCancel">✕ Cancel</button><b>' + esc(cfg.title) + '</b><button class="btn" data-a="edDone">' + esc(cfg.doneLabel || 'Save') + '</button></div>' +
+      '<div class="ed-stage" id="edStage"></div>' +
+      '<div class="ed-bar"><div class="chips" id="edFilters">' + FILTERS.map(function (f) { return '<button class="chip" data-a="edFilter" data-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="ed-row"><button class="btn ghost" data-a="edRot">↻ Rotate</button>' +
+      (E.count > 1 ? '<div class="ed-pager"><button class="icon" data-a="edPrev">‹</button><span id="edPage"></span><button class="icon" data-a="edNext">›</button></div>' : '<span id="edPage" class="hidden"></span>') + '</div></div>';
+    document.body.appendChild(d); edPreview();
+  }
+  function closeEditor() { var d = document.getElementById('editor'); if (d) d.remove(); E = null; }
+  function edFinish() {
+    if (!E || E.busy) return; E.busy = true; toast('Applying…');
+    var cfg = E, pages = [], p = Promise.resolve();
+    for (var i = 0; i < cfg.count; i++) (function (i) {
+      p = p.then(function () { return edImg(i); }).then(function (img) {
+        pages.push(renderTo(img, cfg.rots[i] || 0, cfg.filter, 1800).toDataURL('image/jpeg', 0.88));
+      });
+    })(i);
+    p.then(function () { closeEditor(); cfg.done(pages); }, function () { cfg.busy = false; toast('Something went wrong'); });
+  }
+
   /* ---------- security check (runs only on this phone; passwords are never shown) ---------- */
   var COMMON = ['password', '123456', '12345678', '123456789', '12345', '1234567', '1234567890', 'qwerty', 'qwerty123', 'abc123', '111111', '000000',
     '123123', 'letmein', 'welcome', 'admin', 'admin123', 'iloveyou', 'monkey', 'dragon', 'passw0rd', 'password1', '1q2w3e4r', 'sunshine', 'princess',
@@ -400,8 +482,10 @@
     return [['front', 'Front'], ['back', 'Back (optional)']].map(function (s) {
       var id = draft[s[0]];
       return '<div class="slot"><small class="muted">' + s[1] + '</small>' + (id ?
-        '<img data-img="' + esc(id) + '" alt=""><button class="btn ghost" data-a="rmImg" data-s="' + s[0] + '">Remove</button>' :
-        '<div class="genrow" style="justify-content:flex-start"><button class="btn ghost" data-a="pickImg" data-s="' + s[0] + '" data-src="camera">📷 Camera</button>' +
+        '<img data-img="' + esc(id) + '" alt=""><div class="genrow" style="justify-content:flex-start"><button class="btn ghost" data-a="filterImg" data-s="' + s[0] + '">🎨 Filter</button>' +
+        '<button class="btn ghost" data-a="rmImg" data-s="' + s[0] + '">Remove</button></div>' :
+        '<div class="genrow wrapb" style="justify-content:flex-start"><button class="btn" data-a="scanId" data-s="' + s[0] + '">📄 Scan (auto-crop)</button>' +
+        '<button class="btn ghost" data-a="pickImg" data-s="' + s[0] + '" data-src="camera">📷 Camera</button>' +
         '<button class="btn ghost" data-a="pickImg" data-s="' + s[0] + '" data-src="gallery">🖼 Gallery</button></div>') + '</div>';
     }).join('');
   }
@@ -500,6 +584,18 @@
     },
     goSecurity: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('security'); },
     fixEntry: function (t) { S.tab = 'vault'; go('vault'); var e = find(t.dataset.id); if (e) entrySheet(e); },
+    edFilter: function (t) { E.filter = t.dataset.f; edPreview(); },
+    edRot: function () { E.rots[E.idx] = ((E.rots[E.idx] || 0) + 90) % 360; edPreview(); },
+    edPrev: function () { E.idx = (E.idx + E.count - 1) % E.count; edPreview(); },
+    edNext: function () { E.idx = (E.idx + 1) % E.count; edPreview(); },
+    edCancel: function () { var c = E && E.cancel; closeEditor(); if (c) c(); },
+    edDone: edFinish,
+    scanId: function (t) { N.scanIdPhoto(t.dataset.s); },
+    filterImg: function (t) {
+      var s = t.dataset.s, id = draft[s];
+      openEditor({ title: 'Filter photo', count: 1, filter: 'original', load: function () { return N.getImage(id); },
+        done: function (pages) { if (N.replaceImage(id, pages[0])) { toast('Photo updated'); refreshSlots(); } } });
+    },
     clearQ: function () { S.q = ''; var q = document.getElementById('q'); q.value = ''; document.getElementById('clr').classList.add('hidden'); renderList(); q.focus(); },
     toggleSecret: function () { var f = document.getElementById('f_secret'); f.type = f.type === 'password' ? 'text' : 'password'; },
     gopt: function (t) {
@@ -652,12 +748,18 @@
         if (!draft) { N.deleteImage(d.id); break; }   // form was closed while picking
         if (draft[d.slot] && draft.added.indexOf(draft[d.slot]) >= 0) { N.deleteImage(draft[d.slot]); draft.added.splice(draft.added.indexOf(draft[d.slot]), 1); }
         draft[d.slot] = d.id; draft.added.push(d.id); refreshSlots(); break;
+      case 'scanPages':
+        openEditor({ title: 'Scan · ' + d.count + (d.count === 1 ? ' page' : ' pages'), count: d.count, filter: 'auto', doneLabel: 'Save PDF',
+          load: function (i) { return N.scanPage(i); }, cancel: function () { N.discardScan(); },
+          done: function (pages) { pages.forEach(function (u, i) { N.putPage(i, u); }); toast('Creating PDF…'); N.finishPdf(pages.length); } });
+        break;
       case 'qr': S.qr = d.value; S.tab = 'scan'; go('vault'); break;
       case 'scans': toast(d.message); if (S.screen === 'vault' && S.tab === 'scan') renderList(); break;
     }
   };
   window.Tools = {
     back: function () {
+      if (E) { A.edCancel(); return true; }
       if (overlay.innerHTML) { closeOverlay(); return true; }
       var m = document.getElementById('menuBox'); if (m) { m.remove(); return true; }
       if (S.screen === 'backup' || S.screen === 'security') { A.back(); return true; }

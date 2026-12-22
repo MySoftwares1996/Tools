@@ -102,18 +102,56 @@ class MainActivity : FragmentActivity() {
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         emit("toast", JSONObject().put("message", if (ok) "Reminders on" else "Notifications are off, so reminders can't show"))
     }
+    /** Scanned pages are kept as JPEGs in the cache while you pick a filter, then become one PDF. */
+    private val workDir get() = File(cacheDir, "scanwork").apply { mkdirs() }
+
     private val docScan = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         if (res.resultCode != RESULT_OK) return@registerForActivityResult
-        val uri = GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pdf?.uri ?: return@registerForActivityResult
+        val pages = GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pages ?: return@registerForActivityResult
         lifecycleScope.launch {
             try {
-                val name = "scan-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".pdf"
                 withContext(Dispatchers.IO) {
-                    contentResolver.openInputStream(uri)!!.use { i -> File(scansDir, name).outputStream().use { i.copyTo(it) } }
+                    workDir.deleteRecursively()
+                    pages.forEachIndexed { i, p ->
+                        contentResolver.openInputStream(p.imageUri)!!.use { inp -> File(workDir, "page_$i.jpg").outputStream().use { inp.copyTo(it) } }
+                    }
                 }
-                emit("scans", JSONObject().put("message", "Saved $name"))
-            } catch (e: Exception) { toast("Could not save scan: ${e.message}") }
+                emit("scanPages", JSONObject().put("count", pages.size))
+            } catch (e: Exception) { toast("Could not read the scan: ${e.message}") }
         }
+    }
+    /** Auto-cropped single photo for an ID card slot. */
+    private val idScan = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        if (res.resultCode != RESULT_OK) return@registerForActivityResult
+        val uri = GmsDocumentScanningResult.fromActivityResultIntent(res.data)?.pages?.firstOrNull()?.imageUri ?: return@registerForActivityResult
+        importImage(uri, null)
+    }
+
+    private fun startScanner(pageLimit: Int, launch: (IntentSenderRequest) -> Unit) {
+        val o = GmsDocumentScannerOptions.Builder().setGalleryImportAllowed(true).setPageLimit(pageLimit)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL).build()
+        GmsDocumentScanning.getClient(o).getStartScanIntent(this)
+            .addOnSuccessListener { launch(IntentSenderRequest.Builder(it).build()) }
+            .addOnFailureListener { toast("Scanner unavailable: ${it.message}. It needs Google Play services.") }
+    }
+
+    private fun dataUrl(bytes: ByteArray) = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+    private fun buildPdf(count: Int): String {
+        val doc = android.graphics.pdf.PdfDocument()
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        for (i in 0 until count) {
+            val f = File(workDir, "out_$i.jpg").takeIf { it.isFile } ?: File(workDir, "page_$i.jpg")
+            val bmp = BitmapFactory.decodeFile(f.path) ?: continue
+            val w = 595; val h = maxOf(1, Math.round(595f * bmp.height / bmp.width))   // A4 width in points
+            val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(w, h, i + 1).create())
+            page.canvas.drawBitmap(bmp, null, android.graphics.Rect(0, 0, w, h), paint)
+            doc.finishPage(page); bmp.recycle()
+        }
+        val name = "scan-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".pdf"
+        try { File(scansDir, name).outputStream().use { doc.writeTo(it) } } finally { doc.close() }
+        return name
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -122,7 +160,7 @@ class MainActivity : FragmentActivity() {
         prefs.getString("tree", null)?.let { treeUri = Uri.parse(it); folderName = Backup.folderName(this, Uri.parse(it)) }
         UiUpdater.dropStale(this)
         Reminders.schedule(this)
-        File(cacheDir, "share").deleteRecursively(); File(cacheDir, "camera").deleteRecursively()   // no decrypted leftovers
+        File(cacheDir, "share").deleteRecursively(); File(cacheDir, "camera").deleteRecursively(); File(cacheDir, "scanwork").deleteRecursively()   // no decrypted leftovers
 
         val uiDir = UiUpdater.dir(this)
         val loader = WebViewAssetLoader.Builder().addPathHandler("/ui/") { path -> serve(uiDir, path) }.build()
@@ -355,15 +393,40 @@ class MainActivity : FragmentActivity() {
                     .addOnFailureListener { if (it.message?.contains("cancel", true) != true) toast("Scanner unavailable: ${it.message}") }
             }
         }
-        @JavascriptInterface fun scanDocument() {
-            runOnUiThread {
-                val o = GmsDocumentScannerOptions.Builder().setGalleryImportAllowed(true).setPageLimit(20)
-                    .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
-                    .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL).build()
-                GmsDocumentScanning.getClient(o).getStartScanIntent(this@MainActivity)
-                    .addOnSuccessListener { docScan.launch(IntentSenderRequest.Builder(it).build()) }
-                    .addOnFailureListener { toast("Document scanner unavailable: ${it.message}") }
+        @JavascriptInterface fun scanDocument() { runOnUiThread { startScanner(20) { docScan.launch(it) } } }
+        /** Auto-crop scanner for one ID card side; the result arrives as an "image" event for this slot. */
+        @JavascriptInterface fun scanIdPhoto(slot: String) {
+            if (!unlocked) return
+            pendingSlot = slot
+            runOnUiThread { startScanner(1) { idScan.launch(it) } }
+        }
+        @JavascriptInterface fun scanPage(i: Int): String {
+            val f = File(workDir, "page_$i.jpg"); return if (f.isFile) dataUrl(f.readBytes()) else ""
+        }
+        @JavascriptInterface fun putPage(i: Int, url: String) = safe {
+            File(workDir, "out_$i.jpg").writeBytes(Base64.decode(url.substringAfter("base64,"), Base64.NO_WRAP))
+        }
+        @JavascriptInterface fun finishPdf(count: Int) {
+            lifecycleScope.launch {
+                try {
+                    val name = withContext(Dispatchers.IO) { buildPdf(count) }
+                    workDir.deleteRecursively()
+                    emit("scans", JSONObject().put("message", "Saved ${name}"))
+                } catch (e: Exception) { toast("Could not build the PDF: ${e.message}") }
             }
+        }
+        @JavascriptInterface fun discardScan() { workDir.deleteRecursively() }
+        /** Replaces a stored photo with an edited (filtered/rotated) version. */
+        @JavascriptInterface fun replaceImage(id: String, url: String): Boolean {
+            if (!unlocked) return false
+            val f = mediaFile(id) ?: return false
+            return try {
+                val bytes = Base64.decode(url.substringAfter("base64,"), Base64.NO_WRAP)
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                require(o.outWidth > 0 && bytes.size <= 3_000_000) { "bad image" }
+                cardsStore.saveBytes(f, bytes); true
+            } catch (e: Exception) { toast("Could not save the edit: ${e.message}"); false }
         }
         @JavascriptInterface fun listScans(): String {
             val arr = JSONArray()

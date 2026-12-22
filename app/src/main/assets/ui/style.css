@@ -140,3 +140,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .score{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;font-size:20px;font-weight:600;flex:none;background:var(--pc)}
 .score.good{background:#d8f1e3;color:#1f7a4a}.score.mid{background:#faecd0;color:#8a5a00}.score.low{background:#f8d9de;color:#a3283d}
 .sec{cursor:pointer}
+
+#editor{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;animation:fadein .2s}
+.ed-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px}
+.ed-top .btn{padding:9px 16px;font-size:15px}
+.ed-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:6px 12px;background:var(--field)}
+.ed-stage canvas{max-width:100%;max-height:100%;border-radius:8px;box-shadow:var(--shadow);background:#fff}
+.ed-bar{padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:var(--surface);border-radius:22px 22px 0 0}
+.ed-row{display:flex;align-items:center;justify-content:space-between}
+.ed-row .btn{padding:9px 16px;font-size:15px}
+.ed-pager{display:flex;align-items:center;gap:6px}
+.genrow.wrapb{flex-wrap:wrap}
