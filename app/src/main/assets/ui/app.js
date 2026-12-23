@@ -7,6 +7,16 @@
 
   var S = { sort: 'az', screen: 'lock', tab: 'vault', cards: [], notes: [], dates: [], qr: null, entries: [], filter: 'all', q: '', info: {}, banner: null, checked: false };
 
+  var IC = {
+    vault: '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/><path d="M9.5 12l2 2 3.5-4"/>',
+    notes: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+    dates: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/>',
+    ids: '<rect x="3" y="6" width="18" height="13" rx="3"/><circle cx="9" cy="12" r="2"/><path d="M6.5 16.5c.6-1.6 4.4-1.6 5 0M14 11h4M14 14.5h3"/>',
+    scan: '<path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M4 12h16"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/><circle cx="12" cy="15.5" r="1.2"/>'
+  };
+  function svg(k, size) { return '<svg class="ic" width="' + (size || 24) + '" height="' + (size || 24) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[k] + '</svg>'; }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -493,8 +503,8 @@
   }
 
   function lockHTML() {
-    return '<div class="lock"><div class="disc">🔒</div><h1>Tools</h1><p class="muted">Your vault is locked</p>' +
-      '<button class="btn" data-a="unlock">Unlock</button></div>';
+    return '<div class="lock"><div class="disc">' + svg('lock', 54) + '</div><h1>Tools</h1><p class="muted">Your vault is locked</p>' +
+      '<button class="btn big-btn" data-a="unlock">Unlock</button><small class="muted lockhint">Fingerprint, face or screen lock</small></div>';
   }
   function bigCard(emoji, title, text, action) {
     return '<div class="card big" data-a="' + action + '"><h3>' + emoji + '&nbsp; ' + title + '</h3><p>' + text + '</p></div>';
@@ -509,13 +519,13 @@
   function vaultHTML() {
     var titles = { vault: 'Tools', notes: 'Notes', dates: 'Dates', ids: 'IDs & photos', scan: 'Scan' };
     var searchable = S.tab !== 'scan';
-    var navs = [['vault', '🔐', 'Vault'], ['notes', '📝', 'Notes'], ['dates', '🎂', 'Dates'], ['ids', '🪪', 'IDs'], ['scan', '📷', 'Scan']];
+    var navs = [['vault', svg('vault'), 'Vault'], ['notes', svg('notes'), 'Notes'], ['dates', svg('dates'), 'Dates'], ['ids', svg('ids'), 'IDs'], ['scan', svg('scan'), 'Scan']];
     return '<div class="top"><div class="grow"><h1>' + titles[S.tab] + '</h1><div class="muted" id="count"></div></div>' +
-      '<button class="circle" data-a="menu">•••</button></div><div id="bannerBox"></div>' +
+      '<button class="circle" data-a="menu" aria-label="Menu">' + svg('dots', 22) + '</button></div><div id="bannerBox"></div>' +
       (searchable ? '<div class="sw"><input class="search" id="q" placeholder="Search" autocomplete="off" value="' + esc(S.q) + '">' +
         '<button class="clr' + (S.q ? '' : ' hidden') + '" id="clr" data-a="clearQ">✕</button></div>' : '') +
       (S.tab === 'vault' ? '<div class="chips" id="chips"></div>' : '') + '<div id="list"></div>' +
-      (S.tab !== 'scan' ? '<button class="fab" data-a="add">＋ Add</button>' : '') +
+      (S.tab !== 'scan' ? '<button class="fab" data-a="add">' + svg('plus', 22) + '<b>Add</b></button>' : '') +
       '<nav class="nav">' + navs.map(function (n) {
         return '<button class="' + (S.tab === n[0] ? 'on' : '') + '" data-a="tab" data-t="' + n[0] + '"><span>' + n[1] + '</span>' + n[2] + '</button>';
       }).join('') + '</nav>';
@@ -573,7 +583,7 @@
     document.getElementById('count').innerHTML = S.entries.length + ' saved' + (bad ? ' · <a class="fixpill" data-a="goSecurity">⚠ ' + bad + ' to fix</a>' : '');
     var cnt = { all: S.entries.length, FAV: S.entries.filter(function (e) { return e.fav; }).length,
       WEB: S.entries.filter(function (e) { return e.type === 'WEB'; }).length, BANK: S.entries.filter(function (e) { return e.type === 'BANK'; }).length };
-    document.getElementById('chips').innerHTML = [['all', 'All'], ['FAV', '★ Favourites'], ['WEB', 'Websites'], ['BANK', 'Banking']].map(function (c) {
+    document.getElementById('chips').innerHTML = [['all', 'All'], ['FAV', '★ Saved'], ['WEB', 'Websites'], ['BANK', 'Banking']].map(function (c) {
       return '<button class="chip' + (S.filter === c[0] ? ' on' : '') + '" data-a="filter" data-f="' + c[0] + '">' + c[1] + (cnt[c[0]] ? ' <small>' + cnt[c[0]] + '</small>' : '') + '</button>';
     }).join('') + '<button class="chip sortchip" data-a="toggleSort">↕ ' + (S.sort === 'new' ? 'Newest' : 'A–Z') + '</button>';
     document.getElementById('list').innerHTML = shown.length ? shown.map(cardHTML).join('') :
