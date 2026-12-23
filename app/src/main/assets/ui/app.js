@@ -149,7 +149,7 @@
   function edImg(i) {
     if (!E.imgs[i]) E.imgs[i] = new Promise(function (ok, no) {
       var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { no(new Error('image')); };
-      im.src = E.load(i);
+      im.src = E.load(E.src[i]);
     });
     return E.imgs[i];
   }
@@ -178,15 +178,23 @@
   }
   function openEditor(cfg) {
     closeEditor();
-    E = { count: cfg.count || 1, idx: 0, filter: cfg.filter || 'original', rots: [], crops: [], imgs: [], load: cfg.load, done: cfg.done, cancel: cfg.cancel, busy: false, cropMode: false, box: null };
+    E = { count: cfg.count || 1, src: [], idx: 0, filter: cfg.filter || 'original', rots: [], crops: [], imgs: [], load: cfg.load, done: cfg.done, cancel: cfg.cancel, busy: false, cropMode: false, box: null };
+    for (var s = 0; s < E.count; s++) E.src[s] = s;
     if (cfg.defaultCrop) for (var k = 0; k < E.count; k++) E.crops[k] = Object.assign({}, cfg.defaultCrop);
     var d = document.createElement('div'); d.id = 'editor';
     d.innerHTML = '<div class="ed-top"><button class="btn ghost" data-a="edCancel">✕ Cancel</button><b>' + esc(cfg.title) + '</b><button class="btn" data-a="edDone">' + esc(cfg.doneLabel || 'Save') + '</button></div>' +
       '<div class="ed-stage" id="edStage"></div>' +
       '<div class="ed-bar"><div class="chips" id="edFilters">' + FILTERS.map(function (f) { return '<button class="chip" data-a="edFilter" data-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>' +
       '<div class="ed-row"><button class="btn ghost" data-a="edRot">↻ Rotate</button><button class="btn ghost" id="edCropBtn" data-a="edCrop">✂ Crop</button><button class="btn ghost hidden" id="edCropReset" data-a="edCropReset">Reset</button>' +
+      (E.count > 1 ? '<div class="ed-row pgrow"><button class="btn ghost" data-a="edMoveL">⇠ Earlier</button><button class="btn ghost" data-a="edMoveR">Later ⇢</button><button class="btn ghost" data-a="edDelPage">🗑 Remove page</button></div>' : '') +
       (E.count > 1 ? '<div class="ed-pager"><button class="icon" data-a="edPrev">‹</button><span id="edPage"></span><button class="icon" data-a="edNext">›</button></div>' : '<span id="edPage" class="hidden"></span>') + '</div></div>';
     document.body.appendChild(d); edPreview();
+  }
+  function edMove(d) {
+    var j = E.idx + d; if (j < 0 || j >= E.count) return toast(d < 0 ? 'Already the first page' : 'Already the last page');
+    if (E.cropMode) A.edCrop();
+    [E.src, E.rots, E.crops, E.imgs].forEach(function (a) { var t = a[E.idx]; a[E.idx] = a[j]; a[j] = t; });
+    E.idx = j; edPreview();
   }
   function closeEditor() { var d = document.getElementById('editor'); if (d) d.remove(); E = null; }
   function edFinish() {
@@ -823,7 +831,7 @@
   function showScan(name) {
     var n = N.scanPageCount(name);
     var d = openViewer(scanLabel(name), n ? '<p class="muted" style="text-align:center">Loading…</p>' : '<p class="muted" style="text-align:center;padding:30px">Could not read this PDF.</p>',
-      '<button class="btn ghost" data-a="shareScan" data-n="' + esc(name) + '">⤴ Share</button><button class="btn" data-a="openScanExt" data-n="' + esc(name) + '">Open in another app</button>');
+      '<button class="btn ghost" data-a="shareScan" data-n="' + esc(name) + '">⤴ Share</button><button class="btn ghost" data-a="ocrScan" data-n="' + esc(name) + '">Aa Text</button><button class="btn" data-a="openScanExt" data-n="' + esc(name) + '">Open in another app</button>');
     if (!n) return;
     var body = document.getElementById('vwBody'), i = 0; body.innerHTML = '';
     (function next() {
@@ -929,6 +937,18 @@
       edPreview();
     },
     edCropReset: function () { E.box = { l: 0, t: 0, r: 1, b: 1 }; cropPlace(); },
+    ocrScan: function (t) {
+      if (!N.ocrScan) return toast('Update the app to read text from scans');
+      toast('Reading text… the first time it may download a small model'); N.ocrScan(t.dataset.n);
+    },
+    edMoveL: function () { edMove(-1); },
+    edMoveR: function () { edMove(1); },
+    edDelPage: function () {
+      if (E.count < 2) return toast('A scan needs at least one page');
+      if (E.cropMode) A.edCrop();
+      [E.src, E.rots, E.crops, E.imgs].forEach(function (a) { a.splice(E.idx, 1); });
+      E.count--; E.idx = Math.min(E.idx, E.count - 1); toast('Page removed'); edPreview();
+    },
     edPrev: function () { if (E.cropMode) A.edCrop(); E.idx = (E.idx + E.count - 1) % E.count; edPreview(); },
     edNext: function () { if (E.cropMode) A.edCrop(); E.idx = (E.idx + 1) % E.count; edPreview(); },
     edCancel: function () { var c = E && E.cancel; closeEditor(); if (c) c(); },
@@ -1111,6 +1131,8 @@
       var at = trashAdd('entry', gone);
       toast('Deleted ' + gone.name, { label: 'Undo', fn: function () { N.upsert(JSON.stringify(gone)); trashDrop(at); loadEntries(); renderList(); } });
     },
+    ocrCopy: function () { N.copy('Scan text', val('ocrText'), true); },
+    ocrShare: function () { N.shareText('Scan text', val('ocrText')); },
     close: closeOverlay,
     scrim: function (t, ev) { if (ev.target === t) attemptClose(); },
     pwOk: function (t) {
@@ -1172,6 +1194,13 @@
           done: function (pages) { pages.forEach(function (u, i) { N.putPage(i, u); }); toast('Creating PDF…'); N.finishPdf(pages.length); } });
         break;
       case 'qr': S.qr = d.value; S.tab = 'scan'; go('vault'); break;
+      case 'ocr':
+        if (!document.getElementById('viewer')) break;
+        if (d.error) { toast('Could not read text: ' + d.error); break; }
+        if (!d.text) { toast('No text found on this scan'); break; }
+        sheet('<h2>Text in this scan</h2><textarea class="in" id="ocrText" rows="12" readonly>' + esc(d.text) + '</textarea>' +
+          '<div class="actions"><button class="btn ghost" data-a="close">Close</button><button class="btn ghost" data-a="ocrShare">Share</button><button class="btn" data-a="ocrCopy">Copy all</button></div>');
+        break;
       case 'scans': toast(d.message); if (S.screen === 'vault' && S.tab === 'scan') renderList(); break;
     }
   };

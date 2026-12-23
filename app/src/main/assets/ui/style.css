@@ -256,3 +256,5 @@ h1{font-size:32px;font-weight:700;letter-spacing:-.03em}
 .ed-bar{border-radius:26px 26px 0 0}
 @media (max-width:360px){.nav button{font-size:10px}.fab b{display:none}.fab{padding:16px}}
 #chips{flex-wrap:nowrap;overflow-x:auto}#chips .chip{padding:9px 13px;flex:none}.sortchip{margin-left:auto}
+.pgrow{margin-bottom:8px}.pgrow .btn{flex:1;padding:9px 6px;font-size:13.5px}#ocrText{font-size:15px;line-height:1.5;-webkit-user-select:text;user-select:text}
+.scrim{z-index:40}#toast{z-index:50}

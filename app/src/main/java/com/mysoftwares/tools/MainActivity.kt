@@ -148,6 +148,32 @@ class MainActivity : FragmentActivity() {
             .addOnFailureListener { toast("Scanner unavailable: ${it.message}. It needs Google Play services.") }
     }
 
+    private fun ocrPdf(name: String): String {
+        val f = plainScan(name, "scanview") ?: error("Scan not found")
+        val rec = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+        val sb = StringBuilder()
+        try {
+            android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                android.graphics.pdf.PdfRenderer(pfd).use { r ->
+                    for (i in 0 until minOf(r.pageCount, 30)) {
+                        val bmp = r.openPage(i).use { p ->
+                            val w = 1600; val h = maxOf(1, Math.round(w.toFloat() * p.height / p.width))
+                            android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+                                b.eraseColor(android.graphics.Color.WHITE)
+                                p.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            }
+                        }
+                        val t = com.google.android.gms.tasks.Tasks.await(rec.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0))).text
+                        bmp.recycle()
+                        if (r.pageCount > 1) sb.append("— Page ").append(i + 1).append(" —\n")
+                        sb.append(t.trim()).append("\n\n")
+                    }
+                }
+            }
+        } finally { rec.close() }
+        return sb.toString().trim()
+    }
+
     private fun dataUrl(bytes: ByteArray) = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
 
     private fun buildPdf(count: Int): String {
@@ -530,6 +556,19 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             } catch (e: Exception) { "" }
+        }
+        /** Reads the text of a saved scan on the phone (ML Kit, no upload) and sends it back as an "ocr" event. */
+        @JavascriptInterface fun ocrScan(name: String) {
+            if (!unlocked) return
+            lifecycleScope.launch {
+                try {
+                    val text = withContext(Dispatchers.IO) { ocrPdf(name) }
+                    emit("ocr", JSONObject().put("name", name).put("text", text))
+                } catch (e: Exception) {
+                    AppLog.add(this@MainActivity, "ocr", e.toString())
+                    emit("ocr", JSONObject().put("name", name).put("error", e.message ?: "Text recognition failed"))
+                }
+            }
         }
         @JavascriptInterface fun scanPageCount(name: String): Int {
             if (!unlocked) return 0
