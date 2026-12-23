@@ -12,6 +12,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.ScriptHandler
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import android.widget.Button
@@ -117,6 +119,17 @@ class BrowserActivity : FragmentActivity() {
             // Windows Chrome is the user agent sites and banks accept most widely.
             st.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36"
             st.useWideViewPort = true; st.loadWithOverviewMode = true
+            st.layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL   // no phone-style text re-flowing
+            // Android's web view also sends "I am a phone" client hints (Sec-CH-UA-Mobile) next to the user agent; replace them.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) try {
+                val major = chrome.substringBefore('.')
+                WebSettingsCompat.setUserAgentMetadata(st, UserAgentMetadata.Builder()
+                    .setBrandVersionList(listOf(
+                        UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setMajorVersion(major).setFullVersion(chrome).build(),
+                        UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setMajorVersion(major).setFullVersion(chrome).build()))
+                    .setFullVersion(chrome).setPlatform("Windows").setPlatformVersion("10.0.0")
+                    .setArchitecture("x86").setBitness(64).setModel("").setMobile(false).setWow64(false).build())
+            } catch (e: Exception) { AppLog.add(this, "desktop mode", e.toString()) }
             st.setSupportZoom(true); st.builtInZoomControls = true; st.displayZoomControls = false
             // Force a desktop-width layout even when the page asks for width=device-width, and allow pinch zoom.
             if (viewportScript == null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
@@ -124,6 +137,8 @@ class BrowserActivity : FragmentActivity() {
         } else {
             st.userAgentString = mobileUa
             st.useWideViewPort = false; st.loadWithOverviewMode = false
+            st.layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) try { WebSettingsCompat.setUserAgentMetadata(st, UserAgentMetadata.Builder().build()) } catch (e: Exception) { }
             viewportScript?.remove(); viewportScript = null
         }
         button.text = if (desktop) "📱 Mobile" else "🖥 Desktop"
