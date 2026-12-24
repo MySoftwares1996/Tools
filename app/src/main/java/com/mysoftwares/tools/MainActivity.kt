@@ -305,7 +305,7 @@ class MainActivity : FragmentActivity() {
         .put("unlocked", unlocked).put("versionName", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
         .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
         .put("broken", vaultBroken).put("historyKeep", prefs.getInt("history_keep", Config.HISTORY_KEEP_DEFAULT))
-            .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt())).put("theme", prefs.getInt("theme", 0)).put("textZoom", prefs.getInt("text_zoom", 100)).put("secure", prefs.getBoolean("secure", false)).put("widgetNames", prefs.getBoolean("widget_names", true)).put("accent", prefs.getInt("accent", 0))
+            .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt())).put("theme", prefs.getInt("theme", 0)).put("textZoom", prefs.getInt("text_zoom", 100)).put("remindHour", Reminders.hour(this@MainActivity)).put("secure", prefs.getBoolean("secure", false)).put("widgetNames", prefs.getBoolean("widget_names", true)).put("accent", prefs.getInt("accent", 0))
         .put("autoOn", prefs.getBoolean("auto_on", false)).put("autoDays", prefs.getInt("auto_days", 1))
         .put("lastAuto", prefs.getLong("last_auto", 0)).put("lastAutoMsg", prefs.getString("last_auto_msg", "") ?: "").put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
@@ -457,8 +457,8 @@ class MainActivity : FragmentActivity() {
         @JavascriptInterface fun saveDates(json: String) = safe { if (unlocked && !vaultBroken) { datesStore.saveText(JSONArray(json).toString()); DatesWidget.refresh(this@MainActivity) } }
         @JavascriptInterface fun trash(): String = if (!unlocked) "[]" else try { trashStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
         @JavascriptInterface fun saveTrash(json: String) = safe { if (unlocked && !vaultBroken && json.length < 3_000_000) trashStore.saveText(JSONArray(json).toString()) }
-        @JavascriptInterface fun logText(): String = AppLog.text(this@MainActivity)
-        @JavascriptInterface fun clearLog() { AppLog.clear(this@MainActivity) }
+        @JavascriptInterface fun logText(): String = if (!unlocked) "" else AppLog.text(this@MainActivity)
+        @JavascriptInterface fun clearLog() { if (unlocked) AppLog.clear(this@MainActivity) }
         @JavascriptInterface fun shareText(title: String, text: String) {
             if (!unlocked) return
             runOnUiThread { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), title)) }
@@ -473,6 +473,7 @@ class MainActivity : FragmentActivity() {
         }
 
         @JavascriptInterface fun scanQr() {
+            if (!unlocked) return
             runOnUiThread {
                 GmsBarcodeScanning.getClient(this@MainActivity, GmsBarcodeScannerOptions.Builder().enableAutoZoom().build())
                     .startScan()
@@ -492,6 +493,7 @@ class MainActivity : FragmentActivity() {
             val f = File(workDir, "page_$i.jpg"); return if (f.isFile) dataUrl(f.readBytes()) else ""
         }
         @JavascriptInterface fun putPage(i: Int, url: String) = safe {
+            if (!unlocked) return@safe
             File(workDir, "out_$i.jpg").writeBytes(Base64.decode(url.substringAfter("base64,"), Base64.NO_WRAP))
         }
         @JavascriptInterface fun finishPdf(count: Int) {
@@ -612,8 +614,8 @@ class MainActivity : FragmentActivity() {
             if (!unlocked || vaultBroken) return@safe
             synchronized(entries) { entries.removeAll { it.id == id }; vault.save(entries.toList()) }
         }
-        @JavascriptInterface fun setHistoryKeep(n: Int) { prefs.edit().putInt("history_keep", n.coerceIn(0, 20)).apply() }
-        @JavascriptInterface fun finishOnboarding() { prefs.edit().putBoolean("onboarded", true).apply() }
+        @JavascriptInterface fun setHistoryKeep(n: Int) { if (unlocked) prefs.edit().putInt("history_keep", n.coerceIn(0, 20)).apply() }
+        @JavascriptInterface fun finishOnboarding() { if (unlocked) prefs.edit().putBoolean("onboarded", true).apply() }
 
         @JavascriptInterface fun copy(label: String, value: String, sensitive: Boolean) {
             if (!unlocked) return
@@ -644,20 +646,23 @@ class MainActivity : FragmentActivity() {
             runOnUiThread { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) }
         }
         @JavascriptInterface fun openUrl(link: String) {
+            if (!unlocked) return
             val u = if ("://" in link) link else "https://$link"
             if (!u.startsWith("http://") && !u.startsWith("https://")) return
             runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } }
         }
 
-        @JavascriptInterface fun chooseFolder() { runOnUiThread { pickFolder.launch(treeUri) } }
+        @JavascriptInterface fun chooseFolder() { if (unlocked) runOnUiThread { pickFolder.launch(treeUri) } }
         @JavascriptInterface fun lockNow() { runOnUiThread { if (unlocked) { wipeTemp(); unlocked = false; synchronized(entries) { entries.clear() }; emit("locked", JSONObject()) } } }
         @JavascriptInterface fun pickImportFile() { if (unlocked) runOnUiThread { pickImport.launch(arrayOf("*/*")) } }
         @JavascriptInterface fun setSetting(key: String, v: Int) {
-            val ok = when (key) { "auto_lock_s" -> v in setOf(0, 15, 30, 60, 300); "clip_s" -> v in setOf(0, 15, 30, 60, 120); "theme" -> v in 0..2; "accent" -> v in 0..4; "secure" -> v in 0..1; "widget_names" -> v in 0..1; "text_zoom" -> v in setOf(90, 100, 115, 130); else -> false }
+            if (!unlocked) return
+            val ok = when (key) { "auto_lock_s" -> v in setOf(0, 15, 30, 60, 300); "clip_s" -> v in setOf(0, 15, 30, 60, 120); "theme" -> v in 0..2; "accent" -> v in 0..4; "secure" -> v in 0..1; "widget_names" -> v in 0..1; "text_zoom" -> v in setOf(90, 100, 115, 130); "remind_hour" -> v in setOf(7, 8, 9, 10, 12, 18, 20); else -> false }
             if (!ok) return
             if (key == "secure") { prefs.edit().putBoolean("secure", v == 1).apply(); runOnUiThread { applySecure() } }
             else if (key == "widget_names") { prefs.edit().putBoolean("widget_names", v == 1).apply(); DatesWidget.refresh(this@MainActivity) }
             else if (key == "text_zoom") { prefs.edit().putInt(key, v).apply(); runOnUiThread { web.settings.textZoom = v } }
+            else if (key == "remind_hour") { prefs.edit().putInt(key, v).apply(); Reminders.schedule(this@MainActivity) }
             else prefs.edit().putInt(key, v).apply()
         }
         @JavascriptInterface fun scanTitles(): String = if (!unlocked) "{}" else prefs.getString("scan_titles", "{}") ?: "{}"
@@ -668,7 +673,7 @@ class MainActivity : FragmentActivity() {
             if (t.isEmpty()) o.remove(name) else o.put(name, t)
             prefs.edit().putString("scan_titles", o.toString()).apply()
         }
-        @JavascriptInterface fun pickRestoreFile() { runOnUiThread { pickFile.launch(arrayOf("*/*")) } }
+        @JavascriptInterface fun pickRestoreFile() { if (unlocked) runOnUiThread { pickFile.launch(arrayOf("*/*")) } }
 
         @JavascriptInterface fun backupNow(password: String) {
             lifecycleScope.launch {

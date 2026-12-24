@@ -33,7 +33,7 @@
     clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.classList.remove('on'); }, action ? 6000 : 2600);
   }
   var LABELS = { edit: 'Edit', open: 'Open and fill', copyUser: 'Copy username', copySecret: 'Copy secret', reveal: 'Show or hide',
-    menu: 'Menu', toggleSecret: 'Show or hide', shareScan: 'Share', delScan: 'Delete scan', copyNum: 'Copy number', revealNum: 'Show or hide', clearQ: 'Clear search' };
+    menu: 'Menu', fav: 'Favourite', pin: 'Pin note', toggleSecret: 'Show or hide', shareScan: 'Share', delScan: 'Delete scan', copyNum: 'Copy number', revealNum: 'Show or hide', clearQ: 'Clear search' };
   function a11y(root) {
     [].forEach.call((root || document).querySelectorAll('button[data-a]'), function (b) {
       if (!b.getAttribute('aria-label') && LABELS[b.dataset.a] && !/[A-Za-z]{3}/.test(b.textContent)) b.setAttribute('aria-label', LABELS[b.dataset.a]);
@@ -187,7 +187,7 @@
       '<div class="ed-bar"><div class="chips" id="edFilters">' + FILTERS.map(function (f) { return '<button class="chip" data-a="edFilter" data-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>' +
       '<div class="ed-row"><button class="btn ghost" data-a="edRot">↻ Rotate</button><button class="btn ghost" id="edCropBtn" data-a="edCrop">✂ Crop</button><button class="btn ghost hidden" id="edCropReset" data-a="edCropReset">Reset</button>' +
       (E.count > 1 ? '<div class="ed-row pgrow"><button class="btn ghost" data-a="edMoveL">⇠ Earlier</button><button class="btn ghost" data-a="edMoveR">Later ⇢</button><button class="btn ghost" data-a="edDelPage">🗑 Remove page</button></div>' : '') +
-      (E.count > 1 ? '<div class="ed-pager"><button class="icon" data-a="edPrev">‹</button><span id="edPage"></span><button class="icon" data-a="edNext">›</button></div>' : '<span id="edPage" class="hidden"></span>') + '</div></div>';
+      (E.count > 1 ? '<div class="ed-pager"><button class="icon" data-a="edPrev" aria-label="Previous page">‹</button><span id="edPage"></span><button class="icon" data-a="edNext" aria-label="Next page">›</button></div>' : '<span id="edPage" class="hidden"></span>') + '</div></div>';
     document.body.appendChild(d); edPreview();
   }
   function edMove(d) {
@@ -256,6 +256,8 @@
         chips('auto_lock_s', i.autoLockSec == null ? 30 : i.autoLockSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [300, '5 min'], [0, 'Never']]) + '</div>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📋 Clear copied passwords</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Passwords and PINs you copy are wiped from the clipboard after:</p>' +
         chips('clip_s', i.clipSec == null ? 60 : i.clipSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Never']]) + '</div>' +
+      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">⏰ Reminder time</h3><p class="sub" style="white-space:normal;margin:0 0 10px">When birthdays, dates and ID expiries are announced. Android may deliver a little late when battery saving is on. If a day is skipped (phone off), Tools shows what you missed the next time it runs.</p>' +
+        chips('remind_hour', i.remindHour == null ? 9 : i.remindHour, [[7, '7 am'], [8, '8 am'], [9, '9 am'], [10, '10 am'], [12, '12 pm'], [18, '6 pm'], [20, '8 pm']]) + '</div>' +
       bigCard('📥', 'Import logins from a CSV file', 'Move your passwords in from Chrome, Edge or Bitwarden exports. Duplicates are skipped.', 'importPick') +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🙈 Block screenshots</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Hide Tools from screenshots, screen recordings and the recent-apps view.</p>' +
         chips('secure', i.secure ? 1 : 0, [[0, 'Off'], [1, 'On']]) + '</div>' +
@@ -482,9 +484,9 @@
     }
     var len = G.len || 16;
     return '<div class="gen"><small class="muted">Length: <b id="g_len_v">' + len + '</b></small>' +
-      '<input type="range" id="g_len" min="8" max="32" value="' + len + '"><div class="chips wrap">' +
+      '<input type="range" id="g_len" aria-label="Password length" min="8" max="32" value="' + len + '"><div class="chips wrap">' +
       [['upper', 'A-Z'], ['lower', 'a-z'], ['digits', '0-9'], ['symbols', '#$%']].map(function (o) {
-        return '<button class="chip' + (G[o[0]] ? ' on' : '') + '" data-a="gopt" data-o="' + o[0] + '">' + o[1] + '</button>';
+        return '<button class="chip' + (G[o[0]] ? ' on' : '') + '" data-a="gopt" data-o="' + o[0] + '" aria-pressed="' + (G[o[0]] ? 'true' : 'false') + '" aria-label="' + ({ upper: 'Capital letters', lower: 'Small letters', digits: 'Numbers', symbols: 'Symbols' }[o[0]] || o[1]) + '">' + o[1] + '</button>';
       }).join('') + '</div><div class="meter"><i id="meterfill"></i></div><div class="genrow"><span id="strength" class="muted"></span><button class="btn" data-a="gen">🎲 Generate password</button></div></div>';
   }
   function showStrength() {
@@ -565,6 +567,7 @@
   function renderList() {
     ({ vault: renderVault, notes: renderNotes, dates: renderDates, ids: renderIds, scan: renderScan })[S.tab]();
     if (S.q && S.tab !== 'scan') addAlso();
+    a11y(document.getElementById('list'));   // the list is redrawn often: keep icon-only buttons labelled for screen readers
   }
   function addAlso() {
     var q = S.q.toLowerCase(), has = function (s) { return String(s || '').toLowerCase().indexOf(q) >= 0; };

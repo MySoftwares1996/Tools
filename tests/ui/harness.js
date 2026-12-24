@@ -40,7 +40,7 @@ const FIXTURE = function (opts) {
 
 async function open(browser, opts) {
   opts = opts || {};
-  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  const page = await browser.newPage({ viewport: { width: opts.width || 390, height: 800 }, colorScheme: opts.scheme || 'light' });
   const errors = [];
   page.on('pageerror', e => errors.push('PAGEERROR ' + e.message));
   page.on('console', m => m.type() === 'error' && errors.push('CONSOLE ' + m.text()));

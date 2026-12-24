@@ -1,0 +1,18 @@
+// Opens each screen of the app in turn (shared by the layout and accessibility tests).
+exports.SCREENS = [
+  ['vault', p => p.evaluate(() => document.querySelector('nav [data-t=vault]').click())],
+  ['notes', p => p.evaluate(() => document.querySelector('nav [data-t=notes]').click())],
+  ['dates', p => p.evaluate(() => document.querySelector('nav [data-t=dates]').click())],
+  ['ids', p => p.evaluate(() => document.querySelector('nav [data-t=ids]').click())],
+  ['scan', p => p.evaluate(() => document.querySelector('nav [data-t=scan]').click())],
+  ['add sheet', async p => { await p.evaluate(() => document.querySelector('nav [data-t=vault]').click()); await p.evaluate(() => document.querySelector('[data-a=add]').click()); }],
+  ['menu', async p => { await p.evaluate(() => document.querySelector('nav [data-t=vault]').click()); await p.evaluate(() => document.querySelector('[data-a=menu]').click()); }],
+  ['settings', async p => { await p.evaluate(() => document.querySelector('[data-a=menu]').click()); await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); }],
+  ['security', async p => { await p.evaluate(() => document.querySelector('[data-a=menu]').click()); await p.evaluate(() => document.querySelector('[data-a=goSecurity]').click()); }],
+  ['backup', async p => { await p.evaluate(() => document.querySelector('[data-a=menu]').click()); await p.evaluate(() => document.querySelector('[data-a=goBackup]').click()); }],
+  ['trash', async p => { await p.evaluate(() => document.querySelector('[data-a=menu]').click()); await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); await p.evaluate(() => document.querySelector('[data-a=goTrash]').click()); }],
+  ['log', async p => { await p.evaluate(() => document.querySelector('[data-a=menu]').click()); await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); await p.evaluate(() => document.querySelector('[data-a=goLog]').click()); }],
+  ['emergency', async p => { await p.evaluate(() => document.querySelector('[data-a=menu]').click()); await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); await p.evaluate(() => document.querySelector('[data-a=goEmergency]').click()); }],
+  ['scan editor', async p => { await p.evaluate(() => window.onNative('scanPages', JSON.stringify({ count: 3 }))); }],
+];
+exports.reset = async p => { await p.evaluate(() => { try { while (window.Tools.back()) { } } catch (e) { } }); await p.evaluate(() => document.querySelector('nav [data-t=vault]') ? 0 : window.onNative('unlocked', window.Native.state())); await p.waitForTimeout(80); };

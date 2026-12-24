@@ -40,6 +40,17 @@ exports.cases = [
     const bad = hosts.filter(x => !ok.has(x) && !/^(example|www\.example)\./.test(x));
     assert.deepStrictEqual(bad, [], 'unexpected hosts in the UI: ' + bad);
   } },
+  { name: 'every bridge method checks "unlocked" unless it is on the allow-list', run: async (b, h, assert) => {
+    // Methods that must also work on the lock screen (or only touch non-secret state).
+    const ALLOW = new Set(['state', 'unlock', 'notificationsOn', 'requestNotifications', 'checkUpdates', 'installApk', 'reload', 'discardScan']);
+    const parts = kt.split(/(?=@JavascriptInterface fun )/).slice(1);
+    const ungated = parts.filter(p => {
+      const name = p.match(/@JavascriptInterface fun (\w+)/)[1];
+      const body = p.split(/\n\s*@JavascriptInterface fun /)[0].split(/\n    (?:private|override|fun|\/\*\*)/)[0];
+      return !ALLOW.has(name) && !/\bunlocked\b/.test(body);
+    }).map(p => p.match(/@JavascriptInterface fun (\w+)/)[1]);
+    assert.deepStrictEqual(ungated, [], 'bridge methods without an unlock check: ' + ungated);
+  } },
   { name: 'secure update path: UiUpdater verifies signatures before installing', run: async (b, h, assert) => {
     const u = read('app/src/main/java/com/mysoftwares/tools/UiUpdater.kt');
     assert.ok(u.includes('UiVerify.verifySignature') && u.includes('UiVerify.fileMatches'));
