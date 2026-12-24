@@ -150,8 +150,12 @@ class BrowserActivity : FragmentActivity() {
         return if (stripped.contains('.')) uri.buildUpon().encodedAuthority(uri.encodedAuthority!!.replaceFirst(host, stripped)).build().toString() else u
     }
 
-    private fun sameSite(a: String?, b: String?): Boolean =
-        a != null && b != null && (a == b || a.endsWith(".$b") || b.endsWith(".$a"))
+    /** Fill only on the saved site itself or one of its subdomains (the page's host must end with the saved host), never on a parent domain. */
+    private fun sameSite(page: String?, saved: String?): Boolean {
+        if (page == null || saved == null) return false
+        val p = page.lowercase().removePrefix("www."); val s = saved.lowercase().removePrefix("www.")
+        return p == s || p.endsWith(".$s")
+    }
 
     private fun inject() {
         web.evaluateJavascript("($FILL_JS)(${JSONObject.quote(user)}, ${JSONObject.quote(pass)})", null)

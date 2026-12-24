@@ -1,0 +1,44 @@
+name: Sign UI
+# Signs the over-the-air screen files (app/src/main/assets/ui) with the app's own release key.
+# The app downloads a screen update only if ui.sig verifies against the key the app itself was signed with.
+on:
+  push:
+    branches: [main]
+    paths: ['app/src/main/assets/ui/**']
+concurrency: sign-ui
+permissions:
+  contents: write
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hash and sign
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          cd app/src/main/assets/ui
+          { jq -r '.files[]' manifest.json; echo manifest.json; } | sort -u | xargs sha256sum > ui.sum.new
+          if [ -f ui.sum ] && [ -f ui.sig ] && cmp -s ui.sum ui.sum.new; then echo "Already signed"; rm ui.sum.new; exit 0; fi
+          mv ui.sum.new ui.sum
+          umask 077
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ks.jks"
+          keytool -importkeystore -srckeystore "$RUNNER_TEMP/ks.jks" -srcstorepass "$KEYSTORE_PASSWORD" -srcalias "$KEY_ALIAS" -srckeypass "$KEY_PASSWORD" \
+            -destkeystore "$RUNNER_TEMP/ks.p12" -deststoretype PKCS12 -deststorepass "$KEYSTORE_PASSWORD" -destkeypass "$KEYSTORE_PASSWORD" -noprompt
+          openssl pkcs12 -in "$RUNNER_TEMP/ks.p12" -nodes -nocerts -passin env:KEYSTORE_PASSWORD -out "$RUNNER_TEMP/key.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/key.pem" -out ui.sig ui.sum
+          # self-check with the certificate the APK carries, so a wrong key never gets published
+          openssl pkcs12 -in "$RUNNER_TEMP/ks.p12" -nokeys -clcerts -passin env:KEYSTORE_PASSWORD | openssl x509 -pubkey -noout > "$RUNNER_TEMP/pub.pem"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/pub.pem" -signature ui.sig ui.sum
+          shred -u "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/ks.p12" "$RUNNER_TEMP/ks.jks" || rm -f "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/ks.p12" "$RUNNER_TEMP/ks.jks"
+      - name: Publish signature
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/assets/ui/ui.sum app/src/main/assets/ui/ui.sig
+          git diff --cached --quiet && exit 0
+          git commit -m "Sign UI files"
+          git push

@@ -856,10 +856,13 @@
           '<button class="btn ghost" data-a="histUse" data-i="' + i + '" style="padding:7px 12px;font-size:13px">Use</button>');
       }).join('') + '</div>';
   }
+  /* a new backup password protects every password you own, so it must be hard to guess (restoring older backups still accepts any password) */
+  function backupPwOk(pw) { return pw.length >= 10 && strengthText(pw, 'WEB') !== 'Weak'; }
   function pwSheet(confirm, action) {
     sheet('<h2>' + (confirm ? 'Set backup password' : 'Backup password') + '</h2>' +
       (confirm ? '<p class="muted">You need this password to restore. If you forget it, the backup cannot be opened.</p>' : '') +
-      '<input class="in" id="pw1" type="password" placeholder="Password (min 8)">' +
+      '<input class="in" id="pw1" type="password" placeholder="' + (confirm ? 'Password (10+ characters)' : 'Password') + '">' +
+      (confirm ? '<div class="meter"><i id="pwMeter"></i></div><p class="muted" id="pwHint" style="margin:4px 4px 10px;font-size:13px">Use 10 or more characters, mixing letters and numbers.</p>' : '') +
       (confirm ? '<input class="in" id="pw2" type="password" placeholder="Repeat password">' : '') +
       '<div class="actions"><button class="btn ghost" data-a="close">Cancel</button>' +
       '<button class="btn" data-a="pwOk" data-do="' + action + '" data-confirm="' + (confirm ? 1 : 0) + '">OK</button></div>');
@@ -1138,6 +1141,7 @@
     pwOk: function (t) {
       var pw = val('pw1');
       if (pw.length < 8) return toast('Password must be at least 8 characters');
+      if (t.dataset.confirm === '1' && !backupPwOk(pw)) return toast('Choose a stronger backup password: 10+ characters mixing letters and numbers');
       if (t.dataset.confirm === '1' && pw !== val('pw2')) return toast('Passwords do not match');
       closeOverlay(); toast(t.dataset.do === 'restore' ? 'Restoring…' : 'Encrypting backup…');
       if (t.dataset.do === 'backup') N.backupNow(pw); else if (t.dataset.do === 'auto') N.setAutoBackup(true, 1, pw); else N.restore(pw);
@@ -1160,6 +1164,11 @@
     if (ev.target.id === 'q') { S.q = ev.target.value; document.getElementById('clr').classList.toggle('hidden', !S.q); renderList(); }
     if (ev.target.id === 'g_len') { G.len = parseInt(ev.target.value, 10); document.getElementById('g_len_v').textContent = ev.target.value; }
     if (ev.target.id === 'f_secret') showStrength();
+    if (ev.target.id === 'pw1' && document.getElementById('pwMeter')) {
+      var pv = ev.target.value, ok = backupPwOk(pv), mt = document.getElementById('pwMeter'), ht = document.getElementById('pwHint');
+      mt.style.width = Math.min(100, pv.length * 8) + '%'; mt.style.background = ok ? '#4cae7a' : 'var(--danger)';
+      ht.textContent = !pv ? 'Use 10 or more characters, mixing letters and numbers.' : ok ? '✓ Strong enough' : (pv.length < 10 ? 'Too short: ' + pv.length + ' of 10 characters' : 'Easy to guess: add numbers, capitals or symbols');
+    }
   });
 
   /* ---------- native -> web ---------- */

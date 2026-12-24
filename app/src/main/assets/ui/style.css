@@ -258,3 +258,4 @@ h1{font-size:32px;font-weight:700;letter-spacing:-.03em}
 #chips{flex-wrap:nowrap;overflow-x:auto}#chips .chip{padding:9px 13px;flex:none}.sortchip{margin-left:auto}
 .pgrow{margin-bottom:8px}.pgrow .btn{flex:1;padding:9px 6px;font-size:13.5px}#ocrText{font-size:15px;line-height:1.5;-webkit-user-select:text;user-select:text}
 .scrim{z-index:40}#toast{z-index:50}
+#pwMeter{display:block;height:100%;width:0;border-radius:3px;transition:width .2s,background .2s}

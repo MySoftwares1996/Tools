@@ -50,19 +50,44 @@ object UiUpdater {
         try { doCheck(ctx) } finally { running.set(false) }
     }
 
+    /** The public key of the certificate this app was installed with: the only key trusted to sign screen updates. */
+    private fun trustedKey(ctx: Context): java.security.PublicKey {
+        val pm = ctx.packageManager
+        val sig = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val si = pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+            (if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory).last()
+        } else {
+            @Suppress("DEPRECATION") pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures.last()
+        }
+        return java.security.cert.CertificateFactory.getInstance("X.509")
+            .generateCertificate(sig.toByteArray().inputStream()).publicKey
+    }
+
     private fun doCheck(ctx: Context): Int? {
-        val m = JSONObject(String(fetch(BASE + "manifest.json")))
+        val manifestBytes = fetch(BASE + "manifest.json")
+        val m = JSONObject(String(manifestBytes))
         val v = m.getInt("version")
         if (v <= activeVersion(ctx) || m.optInt("minAppVersion", 1) > BuildConfig.VERSION_CODE) return null
+
+        // 1. the list of file hashes must carry a valid signature from our own signing key
+        val sumBytes = try { fetch(BASE + "ui.sum") } catch (e: java.io.FileNotFoundException) { throw SecurityException("This interface update is not signed yet. Try again in a few minutes.") }
+        val sigBytes = try { fetch(BASE + "ui.sig") } catch (e: java.io.FileNotFoundException) { throw SecurityException("This interface update is not signed yet. Try again in a few minutes.") }
+        if (!UiVerify.verifySignature(sumBytes, sigBytes, trustedKey(ctx))) throw SecurityException("Interface update rejected: bad signature")
+        val sums = UiVerify.parseSum(String(sumBytes)) ?: throw SecurityException("Interface update rejected: bad file list")
+        // 2. the manifest we read, and every file it lists, must match the signed hashes exactly
+        if (!UiVerify.fileMatches("manifest.json", manifestBytes, sums)) throw SecurityException("This interface update is not signed yet. Try again in a few minutes.")
+
         val files = m.getJSONArray("files")
         val tmp = File(ctx.filesDir, "ui_tmp").apply { deleteRecursively(); mkdirs() }
         for (i in 0 until files.length()) {
             val name = files.getString(i)
             require(SAFE_NAME.matches(name) && name.substringAfterLast('.') in Config.UI_FILE_TYPES) { "bad file name" }
-            File(tmp, name).writeBytes(fetch(BASE + name))
+            val bytes = fetch(BASE + name)
+            if (!UiVerify.fileMatches(name, bytes, sums)) { tmp.deleteRecursively(); throw SecurityException("Interface update rejected: $name does not match its signature") }
+            File(tmp, name).writeBytes(bytes)
         }
         require(File(tmp, "index.html").isFile && File(tmp, "app.js").isFile) { "incomplete ui update" }
-        File(tmp, "manifest.json").writeBytes(m.toString().toByteArray())
+        File(tmp, "manifest.json").writeBytes(manifestBytes)
         val cur = dir(ctx)
         cur.deleteRecursively()
         if (!tmp.renameTo(cur)) error("could not install ui")

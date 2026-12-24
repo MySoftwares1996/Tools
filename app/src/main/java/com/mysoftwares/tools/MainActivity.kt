@@ -770,12 +770,15 @@ class MainActivity : FragmentActivity() {
                     val v = UiUpdater.check(this@MainActivity)
                     if (v != null) emit("ui", JSONObject().put("version", v))
                     else if (manual) emit("toast", JSONObject().put("message", "Interface is up to date"))
-                } catch (e: Exception) { if (manual) emit("toast", JSONObject().put("message", "Update check failed: ${e.message}")) }
+                } catch (e: Exception) { AppLog.add(this@MainActivity, "interface update", e.toString()); if (manual) emit("toast", JSONObject().put("message", "Update check failed: ${e.message}")) }
                 try {
                     val info = Updater.check()
                     if (info != null) { pendingApk = info; emit("apk", JSONObject().put("versionName", info.versionName)) }
                     else if (manual) emit("toast", JSONObject().put("message", "App is up to date (v${BuildConfig.VERSION_NAME})"))
-                } catch (_: Exception) { }
+                } catch (e: Exception) {
+                    AppLog.add(this@MainActivity, "app update check", e.toString())
+                    if (manual) emit("toast", JSONObject().put("message", "Could not check for a new app version (no internet?)"))
+                }
             }
         }
         @JavascriptInterface fun installApk() {

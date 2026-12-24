@@ -1,0 +1,7 @@
+{
+  "name": "tools-ui-tests",
+  "private": true,
+  "description": "Browser tests for the Tools web UI (the Android bridge is replaced by a mock).",
+  "scripts": { "test": "node ui/run.js" },
+  "devDependencies": { "playwright": "1.63.0" }
+}
