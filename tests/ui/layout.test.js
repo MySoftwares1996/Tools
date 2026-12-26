@@ -9,7 +9,7 @@ exports.cases = widths.map(w => ({ name: `no horizontal overflow at ${w}px on ev
     await reset(p); await open(p); await p.waitForTimeout(450);
     const r = await p.evaluate(() => {
       const W = window.innerWidth, out = [];
-      const scrollable = el => { for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) { const o = getComputedStyle(e).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden') return true; } return false; };
+      const scrollable = el => { for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) { const o = getComputedStyle(e).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') return true; } return false; };
       for (const el of document.querySelectorAll('body *')) {
         const b = el.getBoundingClientRect(); if (!b.width || getComputedStyle(el).position === 'fixed' && el.closest('#toast')) continue;
         if ((b.right > W + 1 || b.left < -1) && !scrollable(el)) out.push((el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '')) + ' ' + Math.round(b.left) + '..' + Math.round(b.right));

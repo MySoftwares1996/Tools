@@ -14,9 +14,14 @@
     ids: '<rect x="3" y="6" width="18" height="13" rx="3"/><circle cx="9" cy="12" r="2"/><path d="M6.5 16.5c.6-1.6 4.4-1.6 5 0M14 11h4M14 14.5h3"/>',
     scan: '<path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M4 12h16"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    star: '<path d="M12 3.6l2.5 5.2 5.6.8-4.1 4 1 5.6-5-2.7-5 2.7 1-5.6-4.1-4 5.6-.8z"/>', starfill: '<path d="M12 3.6l2.5 5.2 5.6.8-4.1 4 1 5.6-5-2.7-5 2.7 1-5.6-4.1-4 5.6-.8z"/>',
+    pencil: '<path d="M4 20l1-4L16.5 4.5a2 2 0 012.8 0l.2.2a2 2 0 010 2.8L8 19z"/><path d="M14.5 6.5l3 3"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="3"/><path d="M15.5 8.5V7a3 3 0 00-3-3H7a3 3 0 00-3 3v5.5a3 3 0 003 3h1.5"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+    upright: '<path d="M7 17L17 7M9 7h8v8"/>', chevron: '<path d="M9 5l7 7-7 7"/>',
     lock: '<rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/><circle cx="12" cy="15.5" r="1.2"/>'
   };
-  function svg(k, size) { return '<svg class="ic" width="' + (size || 24) + '" height="' + (size || 24) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[k] + '</svg>'; }
+  function svg(k, size) { return '<svg class="ic" width="' + (size || 24) + '" height="' + (size || 24) + '" viewBox="0 0 24 24" fill="' + (/fill$/.test(k) ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[k] + '</svg>'; }
   /* gentle haptic tick (needs the newer app; silently ignored otherwise) */
   function tick(kind) { try { if (S.info.haptics !== false && S.info.haptics !== 0 && N.haptic) N.haptic(kind || 0); } catch (e) { } }
   var TICKS = { tab: 0, filter: 0, toggleSort: 0, fav: 0, copyUser: 0, copySecret: 0, copyNum: 0, reveal: 0, setS: 0, gopt: 0, save: 1, saveNote: 1, del: 2, delScan: 2 };
@@ -48,6 +53,15 @@
     var b = document.querySelector('[data-t=dates]'); if (!b) return;
     var i = b.querySelector('.badge'); if (i) i.remove();
     if (n) { i = document.createElement('i'); i.className = 'badge'; i.textContent = n; b.appendChild(i); }
+  }
+  function tiles(scope) {
+    [].forEach.call((scope || document).querySelectorAll('.card h3, .big h3'), function (h) {
+      if (h.querySelector('.tile')) return;
+      var n = h.firstChild; if (!n || n.nodeType !== 3) return;
+      var m = n.nodeValue.match(/^(\p{Extended_Pictographic}\uFE0F?)[\s\u00a0]*/u); if (!m) return;
+      var t = document.createElement('span'); t.className = 'tile'; t.textContent = m[1]; t.style.setProperty('--h', (m[1].codePointAt(0) * 37) % 360);
+      n.nodeValue = n.nodeValue.slice(m[0].length); h.insertBefore(t, n);
+    });
   }
   function miniBar() {
     var mb = document.getElementById('minibar'), h = document.querySelector('#app h1');
@@ -253,8 +267,11 @@
   /* ---------- settings ---------- */
   function settingsHTML() {
     var i = S.info;
+    function sw(key, on, label) {
+      return '<button class="switch' + (on ? ' on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="' + label + '" data-a="setS" data-k="' + key + '" data-v="' + (on ? 0 : 1) + '"><i></i></button>';
+    }
     function chips(key, cur, opts) {
-      return '<div class="chips" style="flex-wrap:wrap">' + opts.map(function (o) { return '<button class="chip' + (cur === o[0] ? ' on' : '') + '" data-a="setS" data-k="' + key + '" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+      return '<div class="chips' + (opts.length <= 3 ? ' segc' : '') + '" style="flex-wrap:wrap">' + opts.map(function (o) { return '<button class="chip' + (cur === o[0] ? ' on' : '') + '" data-a="setS" data-k="' + key + '" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
     }
     return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
       '<h1 style="font-size:30px;margin-top:12px">Settings</h1>' +
@@ -268,14 +285,14 @@
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📋 Clear copied passwords</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Passwords and PINs you copy are wiped from the clipboard after:</p>' +
         chips('clip_s', i.clipSec == null ? 60 : i.clipSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Never']]) + '</div>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📳 Gentle vibration</h3><p class="sub" style="white-space:normal;margin:0 0 10px">A soft tap when you press buttons, save or delete.</p>' +
-        chips('haptics', i.haptics === false || i.haptics === 0 ? 0 : 1, [[1, 'On'], [0, 'Off']]) + '</div>' +
+        sw('haptics', !(i.haptics === false || i.haptics === 0), 'Gentle vibration') + '</div>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">⏰ Reminder time</h3><p class="sub" style="white-space:normal;margin:0 0 10px">When birthdays, dates and ID expiries are announced. Android may deliver a little late when battery saving is on. If a day is skipped (phone off), Tools shows what you missed the next time it runs.</p>' +
         chips('remind_hour', i.remindHour == null ? 9 : i.remindHour, [[7, '7 am'], [8, '8 am'], [9, '9 am'], [10, '10 am'], [12, '12 pm'], [18, '6 pm'], [20, '8 pm']]) + '</div>' +
       bigCard('📥', 'Import logins from a CSV file', 'Move your passwords in from Chrome, Edge or Bitwarden exports. Duplicates are skipped.', 'importPick') +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🙈 Block screenshots</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Hide Tools from screenshots, screen recordings and the recent-apps view.</p>' +
-        chips('secure', i.secure ? 1 : 0, [[0, 'Off'], [1, 'On']]) + '</div>' +
+        sw('secure', !!i.secure, 'Block screenshots') + '</div>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🧩 Home-screen widget</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Add the "Tools dates" widget from your launcher to see upcoming birthdays. Show their names on it?</p>' +
-        chips('widget_names', i.widgetNames === false ? 0 : 1, [[1, 'Show names'], [0, 'Hide names']]) + '</div>' +
+        sw('widget_names', i.widgetNames !== false, 'Show names on the widget') + '</div>' +
       bigCard('🗑️', 'Recently deleted', 'Restore a login, note or date you deleted in the last 30 days.', 'goTrash') +
       bigCard('🆘', 'Emergency sheet', 'Make a summary of key accounts to share with a family member.', 'goEmergency') +
       bigCard('🐞', 'Error log', 'See and share technical errors if something goes wrong.', 'goLog') +
@@ -509,6 +526,18 @@
     var lvl = { 'Weak': [33, 'var(--danger)'], 'Easy to guess': [25, 'var(--danger)'], 'Good': [66, '#e0a23a'], 'Strong': [100, '#4cae7a'], '✓ Looks good': [100, '#4cae7a'] }[t] || [0, 'transparent'];
     m.style.width = lvl[0] + '%'; m.style.background = lvl[1];
   }
+  function entryActions(e) {
+    var id = ' data-id="' + esc(e.id) + '"', web = e.type === 'WEB';
+    sheet('<div class="asgroup"><div class="ashead">' + esc(e.name) + '</div>' +
+      (web && e.username ? '<button data-a="copyUser"' + id + '>Copy username</button>' : '') +
+      '<button data-a="copySecret"' + id + '>Copy ' + (web ? 'password' : 'PIN') + '</button>' +
+      (web && e.link ? '<button data-a="open"' + id + '>Open &amp; fill</button>' : '') +
+      '<button data-a="fav"' + id + '>' + (e.fav ? 'Remove from favourites' : 'Add to favourites') + '</button>' +
+      '<button data-a="edit"' + id + '>Edit…</button>' +
+      '<button class="destructive" data-a="del"' + id + '>Delete</button></div>' +
+      '<div class="asgroup"><button data-a="close"><b>Cancel</b></button></div>');
+    overlay.querySelector('.sheet').classList.add('actionsheet');
+  }
   function find(id) { return S.entries.filter(function (e) { return e.id === id; })[0]; }
 
   /* ---------- screens ---------- */
@@ -526,7 +555,7 @@
     var mb = document.getElementById('menuBox'); if (mb) mb.remove();
     var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML, settings: settingsHTML, trash: trashHTML, log: logHTML, emergency: emergencyHTML }[screen]();
     root.innerHTML = '<div class="screen' + (sameTabs ? ' tabswitch' : '') + '">' + html + '</div>';
-    window.scrollTo(0, 0); a11y(root); miniBar();
+    window.scrollTo(0, 0); a11y(root); tiles(root); miniBar();
     if (screen === 'vault') placePill();
     if (screen === 'vault') {
       var le = document.getElementById('list'); le.classList.add('stagger'); setTimeout(function () { le.classList.remove('stagger'); }, 700);
@@ -555,8 +584,8 @@
     var navs = [['vault', svg('vault'), 'Vault'], ['notes', svg('notes'), 'Notes'], ['dates', svg('dates'), 'Dates'], ['ids', svg('ids'), 'IDs'], ['scan', svg('scan'), 'Scan']];
     return '<div class="top"><div class="grow"><h1>' + titles[S.tab] + '</h1><div class="muted" id="count"></div></div>' +
       '<button class="circle" data-a="menu" aria-label="Menu">' + svg('dots', 22) + '</button></div><div id="bannerBox"></div>' +
-      (searchable ? '<div class="sw"><input class="search" id="q" placeholder="Search" autocomplete="off" value="' + esc(S.q) + '">' +
-        '<button class="clr' + (S.q ? '' : ' hidden') + '" id="clr" data-a="clearQ">✕</button></div>' : '') +
+      (searchable ? '<div class="sw"><div class="swin"><input class="search" id="q" placeholder="Search" autocomplete="off" value="' + esc(S.q) + '">' +
+        '<button class="clr' + (S.q ? '' : ' hidden') + '" id="clr" data-a="clearQ">✕</button></div><button class="cancelq" data-a="cancelQ">Cancel</button></div>' : '') +
       (S.tab === 'vault' ? '<div class="chips" id="chips"></div>' : '') + '<div id="list"></div>' +
       (S.tab !== 'scan' ? '<button class="fab" data-a="add">' + svg('plus', 22) + '<b>Add</b></button>' : '') +
       '<nav class="nav"><i class="navpill"></i>' + navs.map(function (n) {
@@ -715,15 +744,16 @@
     var web = e.type === 'WEB', id = ' data-id="' + esc(e.id) + '"';
     var f = '';
     if (web && e.link) f += field('Portal', esc(e.link), '<button class="btn open-btn" data-a="open"' + id + '>Open &amp; fill</button>');
-    if (web) f += field('Username', esc(e.username), '<button class="icon" data-a="copyUser"' + id + '>⧉</button>');
-    if (e.totp) f += field('2FA code', '<span class="totp" data-id="' + esc(e.id) + '" style="font-size:20px;letter-spacing:1px">••• •••</span> <small class="tleft muted"></small>', '<button class="icon" data-a="copyTotp" data-id="' + e.id + '" aria-label="Copy code">⧉</button>');
-    f += field(web ? 'Password' : 'PIN', '••••••••', '<button class="icon" data-a="reveal"' + id + '>👁</button><button class="icon" data-a="copySecret"' + id + '>⧉</button>');
+    if (web) f += field('Username', esc(e.username), '<button class="icon" data-a="copyUser"' + id + '>' + svg('copy', 20) + '</button>');
+    if (e.totp) f += field('2FA code', '<span class="totp" data-id="' + esc(e.id) + '" style="font-size:20px;letter-spacing:1px">••• •••</span> <small class="tleft muted"></small>', '<button class="icon" data-a="copyTotp" data-id="' + e.id + '" aria-label="Copy code">' + svg('copy', 20) + '</button>');
+    f += field(web ? 'Password' : 'PIN', '••••••••', '<button class="icon" data-a="reveal"' + id + '>' + svg('eye', 20) + '</button><button class="icon" data-a="copySecret"' + id + '>' + svg('copy', 20) + '</button>');
     return '<div class="card entry" data-id="' + esc(e.id) + '"><div class="head" data-a="toggle"' + id + '>' +
       avatarHTML(e) + '<div class="grow"><div class="name">' + esc(e.name) + '</div>' +
       '<div class="sub">' + (web ? esc(e.username || 'Website') : 'Login PIN') + '</div></div>' +
-      '<button class="icon star' + (e.fav ? ' on' : '') + '" data-a="fav"' + id + ' aria-label="Favourite">' + (e.fav ? '★' : '☆') + '</button>' +
-      (web && e.link ? '<button class="icon open" data-a="open"' + id + ' title="Open and fill">↗</button>' : '') +
-      '<button class="icon" data-a="edit"' + id + '>✎</button></div>' +
+      '<button class="icon star' + (e.fav ? ' on' : '') + '" data-a="fav"' + id + ' aria-label="Favourite">' + svg(e.fav ? 'starfill' : 'star', 22) + '</button>' +
+      (web && e.link ? '<button class="icon open" data-a="open"' + id + ' title="Open and fill" aria-label="Open and fill">' + svg('upright', 20) + '</button>' : '') +
+      '<button class="icon" data-a="edit"' + id + '>' + svg('pencil', 20) + '</button></div>' +
+      '<div class="swa" aria-hidden="true"><button tabindex="-1" class="sw-fav" data-a="fav"' + id + '>' + (e.fav ? 'Unstar' : 'Star') + '</button><button tabindex="-1" class="sw-del" data-a="del"' + id + '>Delete</button></div>' +
       '<div class="more"><div><div class="fields">' + f + '</div></div></div></div>';
   }
 
@@ -1119,6 +1149,7 @@
       var shown = val.dataset.shown === '1';
       val.textContent = shown ? '••••••••' : e.secret; val.dataset.shown = shown ? '0' : '1';
     },
+    cancelQ: function () { var q = document.getElementById('q'); if (q) { q.value = ''; q.blur(); } S.q = ''; var c = document.getElementById('clr'); if (c) c.classList.add('hidden'); renderList(); },
     toggleSort: function () { S.sort = S.sort === 'new' ? 'az' : 'new'; renderList(); },
     filter: function (t) { S.filter = t.dataset.f; renderList(); },
     menu: menuToggle,
@@ -1180,7 +1211,40 @@
     card.querySelectorAll('.val[data-shown="1"]').forEach(function (v) { v.textContent = '••••••••'; v.dataset.shown = '0'; });
   }
 
+  /* long-press a vault row for quick actions; swipe a row left for Star / Delete */
+  var LP = null, SW = { row: null, open: null };
+  function swClose(except) { if (SW.open && SW.open !== except) { var r = SW.open; r.style.transform = ''; r.classList.remove('swiped'); SW.open = null; setTimeout(function () { r.classList.remove('swiping'); }, 560); } }
+  document.addEventListener('pointerdown', function (ev) {
+    var row = ev.target.closest && ev.target.closest('#list .entry');
+    if (!row || ev.target.closest('input,a,.swa')) { if (!ev.target.closest('.swa')) swClose(null); return; }
+    var onBtn = !!ev.target.closest('button');
+    swClose(row);
+    var x0 = ev.clientX, y0 = ev.clientY, base = row.classList.contains('swiped') ? -150 : 0, locked = false, moved = false;
+    clearTimeout(LP); if (!onBtn) LP = setTimeout(function () {
+      LP = null; if (moved) return; window.__lp = Date.now(); tick(0);
+      var e = find(row.dataset.id); if (e) entryActions(e);
+    }, 480);
+    function mv(e) {
+      var dx = e.clientX - x0, dy = e.clientY - y0;
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) { moved = true; clearTimeout(LP); LP = null; }
+      if (!locked && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.4 && !row.classList.contains('open')) { locked = true; row.classList.add('swiping'); row.style.transition = 'none'; try { row.setPointerCapture(ev.pointerId); } catch (x) { } }
+      if (locked) { var t = base + dx; if (t > 0) t = t / 4; if (t < -170) t = -170 + (t + 170) / 4; row.style.transform = 'translateX(' + t + 'px)'; }
+    }
+    function up(e) {
+      document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      clearTimeout(LP); LP = null;
+      if (!locked) return;
+      window.__lp = Date.now();   // swallow the click that follows a swipe
+      var t = base + (e.clientX - x0), open = t < -70;
+      row.style.transition = ''; row.style.transform = open ? 'translateX(-150px)' : '';
+      row.classList.toggle('swiped', open); if (open) { SW.open = row; tick(0); } else { if (SW.open === row) SW.open = null; setTimeout(function () { row.classList.remove('swiping'); }, 560); }
+    }
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  });
   document.addEventListener('click', function (ev) {
+    if (window.__lp && Date.now() - window.__lp < 450 && ev.target.closest('#list .entry') && !ev.target.closest('.swa')) { ev.stopPropagation(); ev.preventDefault(); return; }
+    var inSheet = ev.target.closest('.actionsheet button[data-a]');
+    if (inSheet && inSheet.dataset.a !== 'close') closeOverlay();
     var m = document.getElementById('menuBox');
     if (m && !ev.target.closest('.menu') && !ev.target.closest('[data-a=menu]')) m.remove();
     var t = ev.target.closest('[data-a]');

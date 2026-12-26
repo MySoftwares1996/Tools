@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased (next build)
+## Unreleased (interface update, no new APK needed)
+- **More iOS details:** SF-style line icons instead of font glyphs (star, pencil, copy, eye, arrow), real on/off switches (vibration, block screenshots, widget names), segmented controls for 2–3 choices (theme, Website/Banking), tinted icon tiles on settings headings, search with an animated Cancel button.
+- **Row gestures in the vault:** swipe a row left for Star / Delete; long-press for a quick-actions sheet (copy, open, favourite, edit, delete) in the iOS action-sheet style.
+- Fixed: the filter row's Sort chip overlapped the scrolled chips; swipe buttons could show at the row edge.
+- Tests: switches, tiles, segmented controls, search Cancel, long-press and swipe gestures.
+
+## build-26
+- iOS "Liquid Glass" redesign of every screen, softer motion, gentle vibration setting, reminder-time and vibration buttons show the chosen value immediately.
+
+## Previous
 - **iOS "Liquid Glass" redesign of every screen:** large titles that collapse into a blurred glass title bar, translucent floating tab bar with a sliding highlight, glass back/menu buttons, grouped inset lists with hairline separators (vault, notes, dates, IDs, scans), capsule buttons and chips, softer sheets and menus with spring animation, iOS-style colours (blue by default, five accents) in light and dark.
 - **Softer motion:** shared easing curves, content that eases in on every screen, no flicker when switching tabs, shimmer placeholders while scan pages load, springy toasts and presses (all disabled with the system "reduce motion" setting).
 - **Gentle vibration** on taps, save and delete (new Settings switch; needs the new app build).

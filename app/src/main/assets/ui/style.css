@@ -417,3 +417,45 @@ html[data-mode=dark]{--line:rgba(255,255,255,.1)}
 #chips{align-items:center}
 .sortchip{position:sticky;right:0;margin-left:auto;box-shadow:-14px 0 12px -2px var(--bg)}
 .in:focus-visible,.search:focus-visible{outline:0}
+
+/* ---- v3.1 · more iOS details ---- */
+.icon .ic{margin:auto}.icon.star.on{color:#ff9f0a}.icon.open{color:var(--primary)}
+/* switches */
+.switch{position:relative;flex:none;width:51px;height:31px;border-radius:999px;border:0;padding:0;background:rgba(120,120,128,.34);transition:background-color .35s var(--ease)}
+.switch i{position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.28);transition:transform .45s var(--spring),width .25s}
+.switch:active i{width:32px}.switch.on{background:#34c759}.switch.on i{transform:translateX(20px)}.switch.on:active i{transform:translateX(15px)}
+.card{position:relative}.card .switch{position:absolute;right:16px;top:16px}
+.card:has(.switch) h3,.card:has(.switch) .sub{padding-right:64px}
+/* segmented controls (2 or 3 choices, and the Website / Mobile banking picker) */
+.chips.segc,.seg{display:flex;gap:0;background:var(--field);border-radius:12px;padding:3px;flex-wrap:nowrap!important}
+.segc .chip,.seg .chip{flex:1;background:transparent;border-radius:9px;padding:8px 6px;color:var(--ink);font-weight:500}
+.segc .chip.on,.seg .chip.on{background:var(--surface);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.04);font-weight:600}
+html[data-mode=dark] .segc .chip.on,html[data-mode=dark] .seg .chip.on{background:rgba(255,255,255,.16)}
+@media (prefers-color-scheme:dark){html:not([data-mode]) .segc .chip.on,html:not([data-mode]) .seg .chip.on{background:rgba(255,255,255,.16)}}
+/* tinted icon tiles on headings */
+.tile{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;margin-right:10px;font-size:17px;line-height:1;background:hsl(var(--h) 85% 91%);vertical-align:middle;flex:none}
+html[data-mode=dark] .tile{background:hsl(var(--h) 40% 26%)}
+@media (prefers-color-scheme:dark){html:not([data-mode]) .tile{background:hsl(var(--h) 40% 26%)}}
+.card h3:has(.tile),.big h3:has(.tile){display:flex;align-items:center}
+/* search with a Cancel button */
+.sw{display:flex;align-items:center}.sw .swin{position:relative;flex:1;min-width:0}
+.cancelq{border:0;background:transparent;color:var(--primary);font-size:17px;max-width:0;opacity:0;overflow:hidden;white-space:nowrap;padding:0;transition:max-width .45s var(--ease),opacity .3s,padding .45s var(--ease)}
+.sw:focus-within .cancelq{max-width:90px;opacity:1;padding-left:12px}
+/* swipe actions */
+.entry{touch-action:pan-y;transition:transform .5s var(--spring)}
+.entry .swa{position:absolute;left:100%;top:0;bottom:0;width:150px;display:flex}
+.entry .swa button{flex:1;border:0;color:#fff;font-size:15px;font-weight:600}
+.sw-fav{background:#ff9f0a;color:#1a1000!important}.sw-del{background:#d1182b}
+.entry.open .swa{display:none}
+/* long-press action sheet */
+.sheet.actionsheet{background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;padding:6px 10px calc(10px + env(safe-area-inset-bottom));overflow:visible}
+.actionsheet .grab{display:none}
+.asgroup{background:color-mix(in srgb,var(--surface) 90%,transparent);-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8);border-radius:22px;margin-bottom:8px;overflow:hidden;border:.5px solid var(--glass-edge)}
+.asgroup button{display:block;width:100%;border:0;background:transparent;color:var(--primary);font-size:19px;padding:16px;transition:background-color .2s}
+.asgroup button:active{background:var(--field)}
+.asgroup button+button,.ashead+button{border-top:.5px solid var(--line)}
+.asgroup .destructive{color:var(--danger)}
+.ashead{text-align:center;color:var(--muted);font-size:13px;font-weight:600;padding:14px 16px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.entry .swa{visibility:hidden}.entry.swiping .swa,.entry.swiped .swa{visibility:visible}
+#list:not(:has(>.empty)){overflow:clip}
+.sortchip{background:var(--surface)!important;box-shadow:0 0 0 .5px var(--line),-14px 0 12px -2px var(--bg)}
