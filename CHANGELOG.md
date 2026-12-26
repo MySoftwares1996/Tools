@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (interface update, no new APK needed)
+## Unreleased (interface update v28, no new APK needed)
+- **Notes:** separate rounded cards, Pinned / Notes sections, pin icon, "Today / Yesterday" dates and word count.
+- **Dates:** "Next up" countdown card at the top, calendar-style date badges.
+- **IDs:** "expiring soon" banner, chevron rows, SVG icons in the detail sheet.
+- **Scan:** two big tiles (Scan document, QR / barcode), cleaner saved-scan rows with icon buttons.
+
+## Interface update v27 (released)
 - **More iOS details:** SF-style line icons instead of font glyphs (star, pencil, copy, eye, arrow), real on/off switches (vibration, block screenshots, widget names), segmented controls for 2–3 choices (theme, Website/Banking), tinted icon tiles on settings headings, search with an animated Cancel button.
 - **Row gestures in the vault:** swipe a row left for Star / Delete; long-press for a quick-actions sheet (copy, open, favourite, edit, delete) in the iOS action-sheet style.
 - Fixed: the filter row's Sort chip overlapped the scrolled chips; swipe buttons could show at the row edge.

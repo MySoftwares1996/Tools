@@ -14,6 +14,10 @@
     ids: '<rect x="3" y="6" width="18" height="13" rx="3"/><circle cx="9" cy="12" r="2"/><path d="M6.5 16.5c.6-1.6 4.4-1.6 5 0M14 11h4M14 14.5h3"/>',
     scan: '<path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M4 12h16"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    pin: '<path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z"/><path d="M12 13.5V20"/>',
+    trash: '<path d="M4.5 7h15M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7M6.5 7l.8 11.3c.1 1 .9 1.7 1.9 1.7h5.6c1 0 1.8-.7 1.9-1.7L17.5 7"/>',
+    share: '<path d="M12 15V4M8 7.5L12 3.5l4 4"/><path d="M6.5 11H6a2 2 0 00-2 2v5a2 2 0 002 2h12a2 2 0 002-2v-5a2 2 0 00-2-2h-.5"/>',
+    qr: '<path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M8 11h8M8 14h5"/>',
     star: '<path d="M12 3.6l2.5 5.2 5.6.8-4.1 4 1 5.6-5-2.7-5 2.7 1-5.6-4.1-4 5.6-.8z"/>', starfill: '<path d="M12 3.6l2.5 5.2 5.6.8-4.1 4 1 5.6-5-2.7-5 2.7 1-5.6-4.1-4 5.6-.8z"/>',
     pencil: '<path d="M4 20l1-4L16.5 4.5a2 2 0 012.8 0l.2.2a2 2 0 010 2.8L8 19z"/><path d="M14.5 6.5l3 3"/>',
     copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="3"/><path d="M15.5 8.5V7a3 3 0 00-3-3H7a3 3 0 00-3 3v5.5a3 3 0 003 3h1.5"/>',
@@ -660,10 +664,20 @@
     var shown = S.notes.filter(function (n) { return !q || (n.title + ' ' + n.body).toLowerCase().indexOf(q) >= 0; })
       .sort(function (a, b) { return (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (b.updated || 0) - (a.updated || 0); });
     document.getElementById('count').textContent = S.notes.length + ' note' + (S.notes.length === 1 ? '' : 's');
-    document.getElementById('list').innerHTML = shown.length ? shown.map(function (n) {
-      return '<div class="card note" data-a="editNote" data-id="' + esc(n.id) + '"><button class="icon star' + (n.pin ? ' on' : '') + '" style="float:right" data-a="pinNote" data-id="' + esc(n.id) + '" aria-label="Pin">' + '📌' + '</button><div class="name">' + esc(n.title || 'Untitled') + '</div>' +
+    var pinned = shown.filter(function (n) { return n.pin; }), seen = false;
+    function rel(t) {
+      var d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t || Date.now()).setHours(0, 0, 0, 0)) / 86400000);
+      return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 7 ? d + ' days ago' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    }
+    document.getElementById('list').innerHTML = shown.length ? shown.map(function (n, k) {
+      var h = '';
+      if (pinned.length && k === 0) h = '<div class="gh">Pinned</div>';
+      if (pinned.length && !n.pin && !seen) { seen = true; h = '<div class="gh">Notes</div>'; }
+      var words = (n.body || '').trim() ? (n.body.trim().split(/\s+/).length) : 0;
+      return h + '<div class="card note' + (n.pin ? ' pinned' : '') + '" data-a="editNote" data-id="' + esc(n.id) + '"><button class="icon star' + (n.pin ? ' on' : '') + '" style="float:right;margin:-6px -8px 0 8px" data-a="pinNote" data-id="' + esc(n.id) + '" aria-label="' + (n.pin ? 'Unpin' : 'Pin') + '">' + svg('pin', 20) + '</button>' +
+        '<div class="name">' + esc(n.title || 'Untitled') + '</div>' +
         '<div class="sub clamp">' + esc((n.body || '').slice(0, 160)) + '</div>' +
-        '<div class="sub" style="margin-top:8px;font-size:12px">' + new Date(n.updated || Date.now()).toLocaleDateString() + '</div></div>';
+        '<div class="sub nmeta">' + rel(n.updated) + (words ? ' · ' + words + ' word' + (words > 1 ? 's' : '') : '') + '</div></div>';
     }).join('') : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('📝', 'No notes yet', 'Tap Add to write one. Notes are encrypted.');
   }
   function renderDates() {
@@ -671,16 +685,22 @@
       .sort(function (a, b) { return a.o.days - b.o.days; });
     document.getElementById('count').textContent = S.dates.length + ' saved';
     if (S.q) items = items.filter(function (x) { return (x.d.title || '').toLowerCase().indexOf(S.q.toLowerCase()) >= 0; });
-    var lastGroup = '';
+    var lastGroup = '', hero = '';
+    if (!S.q && items.length) {
+      var f = items[0], fd = f.d, fdays = f.o.days;
+      hero = '<div class="card hero" data-a="editDate" data-id="' + esc(fd.id) + '"><small>Next up</small><div class="hname">' + (fd.kind === 'birthday' ? '🎂 ' : '⭐ ') + esc(fd.title) + '</div>' +
+        '<div class="hbig">' + (fdays === 0 ? 'Today' : fdays === 1 ? 'Tomorrow' : fdays) + (fdays > 1 ? '<span> days</span>' : '') + '</div>' +
+        '<div class="sub">' + fd.day + ' ' + MONTHS[fd.month - 1] + (fd.kind === 'birthday' && fd.year ? ' · turns ' + (f.o.date.getFullYear() - fd.year) : '') + '</div></div>';
+    }
     function group(days) { return days === 0 ? 'Today' : days <= 7 ? 'Next 7 days' : days <= 30 ? 'This month' : 'Later'; }
-    document.getElementById('list').innerHTML = items.length ? items.map(function (x) {
+    document.getElementById('list').innerHTML = items.length ? hero + items.map(function (x) {
       var d = x.d, days = x.o.days, bd = d.kind === 'birthday';
       var g = group(days), head = g !== lastGroup ? '<div class="gh">' + g + '</div>' : ''; lastGroup = g;
       var when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : 'In ' + days + ' days';
       var age = bd && d.year ? ' · turns ' + (x.o.date.getFullYear() - d.year) : '';
       return head + '<div class="card entry" data-a="editDate" data-id="' + esc(d.id) + '" style="cursor:pointer"><div class="head">' +
-        '<div class="avatar">' + (bd ? '🎂' : '⭐') + '</div><div class="grow"><div class="name">' + esc(d.title) + '</div>' +
-        '<div class="sub">' + d.day + ' ' + MONTHS[d.month - 1] + age + '</div></div>' +
+        '<div class="datebadge' + (bd ? ' bd' : '') + '"><b>' + d.day + '</b><span>' + MONTHS[d.month - 1].slice(0, 3) + '</span></div><div class="grow"><div class="name">' + (bd ? '🎂 ' : '⭐ ') + esc(d.title) + '</div>' +
+        '<div class="sub">' + (bd ? 'Birthday' : 'Important date') + age + '</div></div>' +
         '<div class="pill' + (days <= 1 ? ' hot' : '') + '">' + when + '</div></div></div>';
     }).join('') : empty('🎂', 'No dates yet', 'Add birthdays and important dates to get reminders.');
   }
@@ -697,10 +717,12 @@
   function renderIds() {
     document.getElementById('count').textContent = S.cards.length + ' saved · encrypted';
     var qq = S.q.toLowerCase(), cards = S.cards.filter(function (x) { return !qq || (x.title || '').toLowerCase().indexOf(qq) >= 0 || (x.note || '').toLowerCase().indexOf(qq) >= 0 || ((KINDS[x.kind] || [])[1] || '').toLowerCase().indexOf(qq) >= 0; });
-    document.getElementById('list').innerHTML = cards.length ? cards.slice().sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1; }).map(function (c) {
+    var soon = S.cards.filter(function (c) { var d = expDays(c); return d !== null && d <= 30; });
+    var banner = soon.length && !S.q ? '<div class="card warn"><b>' + soon.length + ' expiring soon</b><div class="sub">' + soon.map(function (c) { return esc(c.title); }).join(', ') + '</div></div>' : '';
+    document.getElementById('list').innerHTML = cards.length ? banner + cards.slice().sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1; }).map(function (c) {
       var k = KINDS[c.kind] || KINDS.other, n = (c.front ? 1 : 0) + (c.back ? 1 : 0);
-      return '<div class="card entry" data-a="viewCard" data-id="' + esc(c.id) + '" style="cursor:pointer"><div class="head"><div class="avatar">' + k[0] + '</div>' +
-        '<div class="grow"><div class="name">' + esc(c.title) + '</div><div class="sub">' + k[1] + (n ? ' · ' + n + ' photo' + (n > 1 ? 's' : '') : '') + '</div></div>' + expPill(c) + '</div></div>';
+      return '<div class="card entry" data-a="viewCard" data-id="' + esc(c.id) + '" style="cursor:pointer"><div class="head"><div class="avatar idtile">' + k[0] + '</div>' +
+        '<div class="grow"><div class="name">' + esc(c.title) + '</div><div class="sub">' + k[1] + (n ? ' · ' + n + ' photo' + (n > 1 ? 's' : '') : '') + '</div></div>' + (expPill(c) || svg('chevron', 18)) + '</div></div>';
     }).join('') : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('🪪', 'No IDs or photos yet', 'Tap Add to keep an ID card or photo, encrypted on this phone.');
   }
   var scanNames = {};
@@ -720,15 +742,15 @@
         '<button class="btn danger" data-a="qrClear">Clear</button></div></div>';
     }
     document.getElementById('list').innerHTML =
-      bigCard('🔳', 'QR / barcode', 'Scan a code with the camera.', 'scanQr') +
-      bigCard('📄', 'Scan document', 'Scan paper into a PDF with automatic edge detection.', 'scanDoc') + qr +
-      (scans.length ? '<h3 style="font-weight:500;margin:22px 4px 10px">Saved scans</h3>' + scans.map(function (f) {
+      '<div class="scantiles"><button class="stile" data-a="scanDoc"><span class="sico" style="--h:215">' + svg('scan', 26) + '</span><b>Scan document</b><small>Edges detected, saved as PDF</small></button>' +
+      '<button class="stile" data-a="scanQr"><span class="sico" style="--h:150">' + svg('qr', 26) + '</span><b>QR / barcode</b><small>Read a code with the camera</small></button></div>' + qr +
+      (scans.length ? '<div class="gh">Saved scans</div>' + scans.map(function (f) {
         var pages = '';
-        return '<div class="card scanrow" data-a="openScan" data-n="' + esc(f.name) + '" style="cursor:pointer"><div class="head"><div class="avatar">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanLabel(f.name)) + '</div>' +
-          '<div class="sub">' + (f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB') + ' · PDF · tap to open</div></div></div>' +
-          '<div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-a="renameScan" data-n="' + esc(f.name) + '">✎ Rename</button>' +
-          '<button class="btn ghost" data-a="shareScan" data-n="' + esc(f.name) + '">⤴ Share</button>' +
-          '<button class="btn ghost" data-a="delScan" data-n="' + esc(f.name) + '" style="color:var(--danger)">🗑 Delete</button></div></div>';
+        return '<div class="card scanrow" data-a="openScan" data-n="' + esc(f.name) + '" style="cursor:pointer"><div class="head"><div class="avatar idtile">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanLabel(f.name)) + '</div>' +
+          '<div class="sub">' + (f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB') + ' · PDF</div></div>' + svg('chevron', 18) + '</div>' +
+          '<div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-a="renameScan" data-n="' + esc(f.name) + '">' + svg('pencil', 16) + ' Rename</button>' +
+          '<button class="btn ghost" data-a="shareScan" data-n="' + esc(f.name) + '">' + svg('share', 16) + ' Share</button>' +
+          '<button class="btn ghost" data-a="delScan" data-n="' + esc(f.name) + '" style="color:var(--danger)">' + svg('trash', 16) + ' Delete</button></div></div>';
       }).join('') : '');
   }
   function field(label, value, btns) {
@@ -864,14 +886,14 @@
     var k = KINDS[c.kind] || KINDS.other;
     sheet('<h2>' + k[0] + ' ' + esc(c.title) + '</h2><p class="muted" style="margin-top:-8px">' + k[1] + '</p>' +
       (c.number ? field('Number', '<span id="numv" data-n="0">••••••••</span>',
-        '<button class="icon" data-a="revealNum" data-id="' + esc(c.id) + '">👁</button><button class="icon" data-a="copyNum" data-id="' + esc(c.id) + '">⧉</button>') : '') +
+        '<button class="icon" data-a="revealNum" data-id="' + esc(c.id) + '" aria-label="Show number">' + svg('eye', 20) + '</button><button class="icon" data-a="copyNum" data-id="' + esc(c.id) + '" aria-label="Copy number">' + svg('copy', 20) + '</button>') : '') +
       (c.note ? '<p class="muted">' + esc(c.note) + '</p>' : '') +
       (c.expiry ? '<p class="muted">Expiry: ' + esc(c.expiry) + '</p>' : '') +
       ['front', 'back'].filter(function (s) { return c[s]; }).map(function (s) {
         return '<div class="slot"><small class="muted">' + (s === 'front' ? 'Front' : 'Back') + '</small>' +
           '<img data-img="' + esc(c[s]) + '" alt="" data-a="viewImg" data-f="' + esc(c[s]) + '" style="cursor:zoom-in">' +
-          '<div class="btnrow"><button class="btn ghost" data-a="viewImg" data-f="' + esc(c[s]) + '">🔍 Open full size</button>' +
-          '<button class="btn ghost" data-a="shareImg" data-f="' + esc(c[s]) + '">⤴ Share</button></div></div>'; }).join('') +
+          '<div class="btnrow"><button class="btn ghost" data-a="viewImg" data-f="' + esc(c[s]) + '">Open full size</button>' +
+          '<button class="btn ghost" data-a="shareImg" data-f="' + esc(c[s]) + '">' + svg('share', 16) + ' Share</button></div></div>'; }).join('') +
       '<div class="actions"><button class="btn ghost" data-a="close">Close</button><button class="btn" data-a="editCard" data-id="' + esc(c.id) + '">Edit</button></div>');
     loadImgs(overlay);
   }
