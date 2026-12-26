@@ -17,6 +17,9 @@
     lock: '<rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/><circle cx="12" cy="15.5" r="1.2"/>'
   };
   function svg(k, size) { return '<svg class="ic" width="' + (size || 24) + '" height="' + (size || 24) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[k] + '</svg>'; }
+  /* gentle haptic tick (needs the newer app; silently ignored otherwise) */
+  function tick(kind) { try { if (S.info.haptics !== false && S.info.haptics !== 0 && N.haptic) N.haptic(kind || 0); } catch (e) { } }
+  var TICKS = { tab: 0, filter: 0, toggleSort: 0, fav: 0, copyUser: 0, copySecret: 0, copyNum: 0, reveal: 0, setS: 0, gopt: 0, save: 1, saveNote: 1, del: 2, delScan: 2 };
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -46,6 +49,14 @@
     var i = b.querySelector('.badge'); if (i) i.remove();
     if (n) { i = document.createElement('i'); i.className = 'badge'; i.textContent = n; b.appendChild(i); }
   }
+  function miniBar() {
+    var mb = document.getElementById('minibar'), h = document.querySelector('#app h1');
+    if (!mb) return; mb.firstChild.textContent = h ? h.textContent : ''; mb.classList.remove('on');
+  }
+  window.addEventListener('scroll', function () {
+    var mb = document.getElementById('minibar'); if (!mb) return;
+    mb.classList.toggle('on', window.scrollY > 56 && !!mb.firstChild.textContent);
+  }, { passive: true });
   function loadAll() { loadEntries(); loadNotes(); loadDates(); loadCards(); }
   function loadEntries() { try { S.entries = JSON.parse(N.list()); } catch (e) { S.entries = []; } }
   function refreshInfo() { try { S.info = JSON.parse(N.state()); } catch (e) { S.info = {}; } applyTheme(); }
@@ -232,7 +243,7 @@
   });
 
   /* ---------- theme ---------- */
-  var ACCENTS = ['#6c7ae0', '#2a9d8f', '#d6647f', '#d98a1f', '#4a9d5b'];
+  var ACCENTS = ['#0a64d8', '#087f8c', '#d6204f', '#b85c00', '#1f8a3d'];
   function applyTheme() {
     var t = S.info.theme || 0, h = document.documentElement;
     var dark = t === 2 || (t === 0 && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -245,7 +256,7 @@
     function chips(key, cur, opts) {
       return '<div class="chips" style="flex-wrap:wrap">' + opts.map(function (o) { return '<button class="chip' + (cur === o[0] ? ' on' : '') + '" data-a="setS" data-k="' + key + '" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
     }
-    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
       '<h1 style="font-size:30px;margin-top:12px">Settings</h1>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🔤 Text size</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Make everything in Tools smaller or bigger.</p>' +
         chips('text_zoom', i.textZoom || 100, [[90, 'Small'], [100, 'Normal'], [115, 'Large'], [130, 'Extra large']]) + '</div>' +
@@ -256,6 +267,8 @@
         chips('auto_lock_s', i.autoLockSec == null ? 30 : i.autoLockSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [300, '5 min'], [0, 'Never']]) + '</div>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📋 Clear copied passwords</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Passwords and PINs you copy are wiped from the clipboard after:</p>' +
         chips('clip_s', i.clipSec == null ? 60 : i.clipSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Never']]) + '</div>' +
+      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📳 Gentle vibration</h3><p class="sub" style="white-space:normal;margin:0 0 10px">A soft tap when you press buttons, save or delete.</p>' +
+        chips('haptics', i.haptics === false || i.haptics === 0 ? 0 : 1, [[1, 'On'], [0, 'Off']]) + '</div>' +
       '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">⏰ Reminder time</h3><p class="sub" style="white-space:normal;margin:0 0 10px">When birthdays, dates and ID expiries are announced. Android may deliver a little late when battery saving is on. If a day is skipped (phone off), Tools shows what you missed the next time it runs.</p>' +
         chips('remind_hour', i.remindHour == null ? 9 : i.remindHour, [[7, '7 am'], [8, '8 am'], [9, '9 am'], [10, '10 am'], [12, '12 pm'], [18, '6 pm'], [20, '8 pm']]) + '</div>' +
       bigCard('📥', 'Import logins from a CSV file', 'Move your passwords in from Chrome, Edge or Bitwarden exports. Duplicates are skipped.', 'importPick') +
@@ -395,7 +408,7 @@
   function trashDrop(at) { N.saveTrash(JSON.stringify(trashLoad().filter(function (x) { return x.at !== at; }))); }
   function trashHTML() {
     var t = trashLoad(), KL = { entry: '🔐 Login', note: '📝 Note', date: '🎂 Date' };
-    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
       '<h1 style="font-size:30px;margin-top:12px">Recently deleted</h1><p class="muted">Kept for 30 days, then removed for good.</p>' +
       (t.length ? t.map(function (x) {
         var name = x.k === 'entry' ? x.d.name : x.k === 'note' ? (x.d.title || 'Untitled') : x.d.title, days = Math.floor((Date.now() - x.at) / 86400000);
@@ -406,14 +419,14 @@
   /* ---------- error log ---------- */
   function logHTML() {
     var t = N.logText();
-    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
       '<h1 style="font-size:30px;margin-top:12px">Error log</h1><p class="muted">Technical messages only, never passwords. Share it if something keeps going wrong.</p>' +
       (t ? '<pre class="logbox">' + esc(t) + '</pre><div class="btnrow"><button class="btn ghost" data-a="logShare">⤴ Share</button><button class="btn ghost" data-a="logClear" style="color:var(--danger)">Clear</button></div>' :
         empty('🎉', 'No errors recorded', 'Everything has been running fine.'));
   }
   /* ---------- emergency sheet ---------- */
   function emergencyHTML() {
-    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
       '<h1 style="font-size:30px;margin-top:12px">Emergency sheet</h1><p class="muted">Make a short summary for a trusted family member. Choose what to include, then share it.</p>' +
       '<textarea class="in" id="em_note" rows="4" placeholder="Contacts and instructions, e.g. who to call, where documents are kept"></textarea>' +
       '<div class="gh">Accounts to list</div><div class="chips wrap" id="em_list">' +
@@ -442,7 +455,7 @@
       return '<div class="card entry sec" data-a="fixEntry" data-id="' + esc(e.id) + '"><div class="head"><div class="avatar">' + (e.type === 'WEB' ? '🌐' : '🏦') + '</div>' +
         '<div class="grow"><div class="name">' + esc(e.name) + '</div><div class="sub">' + esc(note) + '</div></div><div class="muted">›</div></div></div>';
     }
-    var h = '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+    var h = '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
       '<h1 style="font-size:30px;margin-top:12px">Security check</h1>' +
       '<div class="card scorecard"><div class="score ' + (ok ? 'good' : a.score >= 60 ? 'mid' : 'low') + '">' + a.score + '%</div>' +
       '<div><div class="name">' + (ok ? 'All good' : a.bad + ' of ' + a.total + ' need attention') + '</div>' +
@@ -499,12 +512,22 @@
   function find(id) { return S.entries.filter(function (e) { return e.id === id; })[0]; }
 
   /* ---------- screens ---------- */
+  var PILL_FROM = null;
+  function placePill() {
+    var nav = document.querySelector('.nav'); if (!nav) return;
+    var on = nav.querySelector('button.on'), pill = nav.querySelector('.navpill'); if (!on || !pill) return;
+    function set(x, w) { pill.style.width = w + 'px'; pill.style.transform = 'translateX(' + x + 'px)'; }
+    if (PILL_FROM) { pill.style.transition = 'none'; set(PILL_FROM.x, PILL_FROM.w); void pill.offsetWidth; pill.style.transition = ''; }
+    set(on.offsetLeft, on.offsetWidth); PILL_FROM = null;
+  }
   function go(screen) {
+    var sameTabs = S.screen === 'vault' && screen === 'vault' && !!document.querySelector('#app .nav');
     S.screen = screen; closeOverlay();
     var mb = document.getElementById('menuBox'); if (mb) mb.remove();
     var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML, settings: settingsHTML, trash: trashHTML, log: logHTML, emergency: emergencyHTML }[screen]();
-    root.innerHTML = '<div class="screen">' + html + '</div>';
-    window.scrollTo(0, 0); a11y(root);
+    root.innerHTML = '<div class="screen' + (sameTabs ? ' tabswitch' : '') + '">' + html + '</div>';
+    window.scrollTo(0, 0); a11y(root); miniBar();
+    if (screen === 'vault') placePill();
     if (screen === 'vault') {
       var le = document.getElementById('list'); le.classList.add('stagger'); setTimeout(function () { le.classList.remove('stagger'); }, 700);
       renderList(); updateBadge();
@@ -536,13 +559,13 @@
         '<button class="clr' + (S.q ? '' : ' hidden') + '" id="clr" data-a="clearQ">✕</button></div>' : '') +
       (S.tab === 'vault' ? '<div class="chips" id="chips"></div>' : '') + '<div id="list"></div>' +
       (S.tab !== 'scan' ? '<button class="fab" data-a="add">' + svg('plus', 22) + '<b>Add</b></button>' : '') +
-      '<nav class="nav">' + navs.map(function (n) {
+      '<nav class="nav"><i class="navpill"></i>' + navs.map(function (n) {
         return '<button class="' + (S.tab === n[0] ? 'on' : '') + '" data-a="tab" data-t="' + n[0] + '"><span>' + n[1] + '</span>' + n[2] + '</button>';
       }).join('') + '</nav>';
   }
   function backupHTML() {
     var i = S.info, last = i.lastBackup ? '\nLast backup: ' + new Date(i.lastBackup).toLocaleString() : '';
-    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">← Back</button></div>' +
+    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
       '<h1 style="font-size:34px;margin-top:16px">Backup &amp; restore</h1>' +
       '<p class="muted" style="font-size:18px;margin:10px 0 24px">' + S.entries.length + ' saved item' + (S.entries.length === 1 ? '' : 's') + '</p>' +
       bigCard('📁', 'Backup folder', (i.folderName ? 'Saving to: ' + esc(i.folderName) : 'No folder chosen yet.') +
@@ -826,14 +849,14 @@
   function openViewer(title, bodyHTML, actionsHTML) {
     closeViewer();
     var d = document.createElement('div'); d.id = 'viewer';
-    d.innerHTML = '<div class="ed-top"><button class="btn ghost" data-a="viewClose">← Back</button><b>' + esc(title) + '</b><span></span></div>' +
+    d.innerHTML = '<div class="ed-top"><button class="btn ghost" data-a="viewClose">‹ Back</button><b>' + esc(title) + '</b><span></span></div>' +
       '<div class="vw-body" id="vwBody">' + bodyHTML + '</div>' + (actionsHTML ? '<div class="ed-bar"><div class="ed-row">' + actionsHTML + '</div></div>' : '');
     document.body.appendChild(d); return d;
   }
   function closeViewer() { var d = document.getElementById('viewer'); if (d) d.remove(); }
   function showScan(name) {
     var n = N.scanPageCount(name);
-    var d = openViewer(scanLabel(name), n ? '<p class="muted" style="text-align:center">Loading…</p>' : '<p class="muted" style="text-align:center;padding:30px">Could not read this PDF.</p>',
+    var d = openViewer(scanLabel(name), n ? '<div class="skel"></div><div class="skel"></div>' : '<p class="muted" style="text-align:center;padding:30px">Could not read this PDF.</p>',
       '<button class="btn ghost" data-a="shareScan" data-n="' + esc(name) + '">⤴ Share</button><button class="btn ghost" data-a="ocrScan" data-n="' + esc(name) + '">Aa Text</button><button class="btn" data-a="openScanExt" data-n="' + esc(name) + '">Open in another app</button>');
     if (!n) return;
     var body = document.getElementById('vwBody'), i = 0; body.innerHTML = '';
@@ -895,7 +918,7 @@
     },
     edit: function (t) { entrySheet(find(t.dataset.id)); },
     add: function () { if (S.tab === 'ids') cardSheet(null); else if (S.tab === 'notes') noteSheet(null); else if (S.tab === 'dates') { dateSheet(null); N.requestNotifications(); } else entrySheet(null); },
-    tab: function (t) { S.tab = t.dataset.t; S.q = ''; go('vault'); if (S.tab === 'dates' && !N.notificationsOn()) N.requestNotifications(); },
+    tab: function (t) { var cur = document.querySelector('.nav button.on'); PILL_FROM = cur ? { x: cur.offsetLeft, w: cur.offsetWidth } : null; S.tab = t.dataset.t; S.q = ''; go('vault'); if (S.tab === 'dates' && !N.notificationsOn()) N.requestNotifications(); },
     editNote: function (t) { noteSheet(S.notes.filter(function (n) { return n.id === t.dataset.id; })[0]); },
     saveNote: function (t) {
       var title = val('n_title').trim(), body = val('n_body');
@@ -966,8 +989,8 @@
         done: function (pages) { if (N.replaceImage(id, pages[0])) { toast('Photo updated'); refreshSlots(); } } });
     },
     goSettings: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('settings'); },
-    setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); var sv = parseInt(t.dataset.v, 10), sk = { auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent', secure: 'secure', widget_names: 'widgetNames', text_zoom: 'textZoom' }[t.dataset.k];
-      S.info[sk] = (sk === 'secure' || sk === 'widgetNames') ? sv === 1 : sv; applyTheme(); go('settings'); },
+    setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); var sv = parseInt(t.dataset.v, 10), sk = { auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent', secure: 'secure', widget_names: 'widgetNames', text_zoom: 'textZoom', remind_hour: 'remindHour', haptics: 'haptics' }[t.dataset.k];
+      S.info[sk] = (sk === 'secure' || sk === 'widgetNames' || sk === 'haptics') ? sv === 1 : sv; applyTheme(); go('settings'); },
     lockNow: function () { N.lockNow(); },
     importPick: function () { N.pickImportFile(); },
     importGo: function () {
@@ -1161,7 +1184,7 @@
     var m = document.getElementById('menuBox');
     if (m && !ev.target.closest('.menu') && !ev.target.closest('[data-a=menu]')) m.remove();
     var t = ev.target.closest('[data-a]');
-    if (t && A[t.dataset.a]) A[t.dataset.a](t, ev);
+    if (t && A[t.dataset.a]) { if (TICKS[t.dataset.a] != null) tick(TICKS[t.dataset.a]); A[t.dataset.a](t, ev); }
   });
   document.addEventListener('input', function (ev) {
     if (ev.target.id === 'q') { S.q = ev.target.value; document.getElementById('clr').classList.toggle('hidden', !S.q); renderList(); }

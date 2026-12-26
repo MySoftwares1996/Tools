@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased (next build)
+- **iOS "Liquid Glass" redesign of every screen:** large titles that collapse into a blurred glass title bar, translucent floating tab bar with a sliding highlight, glass back/menu buttons, grouped inset lists with hairline separators (vault, notes, dates, IDs, scans), capsule buttons and chips, softer sheets and menus with spring animation, iOS-style colours (blue by default, five accents) in light and dark.
+- **Softer motion:** shared easing curves, content that eases in on every screen, no flicker when switching tabs, shimmer placeholders while scan pages load, springy toasts and presses (all disabled with the system "reduce motion" setting).
+- **Gentle vibration** on taps, save and delete (new Settings switch; needs the new app build).
+- Fixed: the reminder-time (and new vibration) buttons now show the chosen value right after tapping.
+- Tests: tab-bar highlight, collapsing title bar and vibration setting.
+
 - **Reminders:** days skipped while the phone was off or notifications were blocked are caught up (up to 7 days, labelled "Missed"); errors in the daily check are written to the error log; the reminder time is now a setting (7 am – 8 pm) and rescheduling follows it.
 - **Security:** every bridge method now checks that the vault is unlocked (a test fails if a new method forgets); error log, scan pages, settings, folder/restore pickers, QR scan and external links are locked while the vault is locked.
 - **Accessibility:** icon-only buttons are labelled for screen readers (also after the list redraws), the password-length slider and generator toggles have names, page arrows in the scan editor are labelled, and text contrast meets WCAG AA in both themes.

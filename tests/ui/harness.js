@@ -13,12 +13,13 @@ const FIXTURE = function (opts) {
     notes: [{ id: 'n1', title: 'Wifi', body: 'abc', updated: 1, pin: true }],
     dates: [{ id: 'd1', kind: 'birthday', title: 'Amma', month: 12, day: 25, year: 1960, remind: [0, 1] }],
     cards: [{ id: 'c1', kind: 'pan', title: 'PAN', number: 'ABCDE1234F', note: 'n', front: 'm1', back: 'm2', expiry: '2027-01-05' }],
-    trash: [], calls: [], pages: opts.pages || ['#ff0000', '#00ff00', '#0000ff']
+    trash: [], calls: [], settings: {}, pages: opts.pages || ['#ff0000', '#00ff00', '#0000ff']
   };
   window.__st = st;
   const rec = (k, v) => st.calls.push(k + (v === undefined ? '' : ':' + v));
   const base = {
-    state: () => JSON.stringify({ unlocked: true, onboarded: true, versionName: 'test', versionCode: 99, uiVersion: 99, folderName: 'Drive', autoOn: true, autoDays: 1, theme: 0, accent: 0, historyKeep: 5, autoLockSec: 30, clipSec: 60, textZoom: 100 }),
+    state: () => JSON.stringify(Object.assign({ unlocked: true, onboarded: true, versionName: 'test', versionCode: 99, uiVersion: 99, folderName: 'Drive', autoOn: true, autoDays: 1, theme: 0, accent: 0, historyKeep: 5, autoLockSec: 30, clipSec: 60, textZoom: 100 }, st.settings)),
+    setSetting: (k, v) => { const m = { haptics: 'haptics', remind_hour: 'remindHour', theme: 'theme', accent: 'accent', text_zoom: 'textZoom', auto_lock_s: 'autoLockSec', clip_s: 'clipSec' }; if (m[k]) st.settings[m[k]] = k === 'haptics' ? v === 1 : v; },
     list: () => JSON.stringify(st.entries),
     upsert: j => { const x = JSON.parse(j); const i = st.entries.findIndex(y => y.id === x.id); i >= 0 ? st.entries[i] = x : st.entries.push(x); },
     remove: id => { st.entries = st.entries.filter(x => x.id !== id); },
