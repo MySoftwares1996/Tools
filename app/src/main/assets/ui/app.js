@@ -262,7 +262,7 @@
   });
 
   /* ---------- theme ---------- */
-  var ACCENTS = ['#0a64d8', '#087f8c', '#d6204f', '#b85c00', '#1f8a3d'];
+  var ACCENTS = ['#4338ca', '#087f8c', '#d6204f', '#b85c00', '#1f8a3d'];
   function applyTheme() {
     var t = S.info.theme || 0, h = document.documentElement;
     var dark = t === 2 || (t === 0 && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);

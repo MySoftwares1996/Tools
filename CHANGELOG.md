@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (interface update v28, no new APK needed)
+## Unreleased (UI v30 + new APK for the icon)
+- **New look: Modern Professional** (style C chosen by the owner): indigo accent, compact 10 px corners, solid cards, full-width tab bar, no glass blur. Light and dark themes retuned; contrast tests pass.
+- **New launcher icon** (Liquid Glass shield, themed-icon version for Android 13+).
+- **Large-data fixes:** the v28 `:has()` rule made big lists slow (4,000 logins took 22 s to draw; now 0.7 s). Lists show 150 rows with "Show more". Search waits a moment on big vaults. Form fields have the same length limits as the app.
+- **Tests:** 100,000-login stress test in CI, 100,000-entry storage round-trip unit test, guard against slow selectors.
+
+## Interface update v28
 - **Notes:** separate rounded cards, Pinned / Notes sections, pin icon, "Today / Yesterday" dates and word count.
 - **Dates:** "Next up" countdown card at the top, calendar-style date badges.
 - **IDs:** "expiring soon" banner, chevron rows, SVG icons in the detail sheet.
