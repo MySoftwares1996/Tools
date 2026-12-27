@@ -545,3 +545,37 @@ h1{letter-spacing:-.03em}
 .nav button .ic{transform:none!important}
 @media (max-width:340px){.nav button em{font-size:11.5px}.nav button.on{flex-grow:3.1}.nav button.on em{margin-left:3px}.nav{gap:2px!important}.nav{padding-left:6px!important;padding-right:6px!important}}
 @media (prefers-reduced-motion:reduce){.nav button,.nav button em{transition:none}}
+
+/* ======== v5 · iOS button model: filled, tinted, gray and plain capsules with a spring press ======== */
+.btn,.chip,.cancelq,.fab,.more-rows,.stile{-webkit-tap-highlight-color:transparent}
+/* filled (prominent) */
+.btn{min-height:46px;border-radius:999px!important;font-size:16px;font-weight:600;padding:10px 24px;background:var(--primary);color:var(--on-primary);box-shadow:none!important;transition:transform .4s var(--spring),filter .2s var(--ease),background-color .25s var(--ease),opacity .2s}
+.btn:active{transform:scale(.955);filter:brightness(.93);opacity:1}
+.btn:disabled,.btn[disabled]{opacity:.4;pointer-events:none}
+.btn.big-btn{min-height:54px;font-size:17px;padding:14px 34px;box-shadow:0 8px 22px color-mix(in srgb,var(--primary) 30%,transparent)!important}
+/* tinted */
+.btn.ghost{background:color-mix(in srgb,var(--primary) 13%,var(--surface));color:var(--primary)}
+.btn.danger{background:color-mix(in srgb,var(--danger) 13%,var(--surface));color:var(--danger)}
+/* gray (Cancel / Close) */
+.btn.ghost[data-a=close],.btn.ghost[data-a=viewClose],.btn.ghost[data-a=edCancel],.btn.ghost[data-a=clear]{background:var(--field);color:var(--ink)}
+/* back: capsule with the system chevron */
+.btn[data-a=back],.btn[data-a=viewClose],.btn[data-a=edCancel]{background:var(--surface)!important;color:var(--primary)!important;box-shadow:0 0 0 .5px var(--line),0 1px 4px rgba(16,24,40,.08)!important;min-height:40px;padding:8px 16px;-webkit-backdrop-filter:none;backdrop-filter:none}
+.btn[data-a=viewClose],.btn[data-a=edCancel]{color:var(--ink)!important}
+/* small buttons inside rows */
+.scanrow .btnrow .btn,.btnrow .btn{min-height:38px;font-size:14px;padding:8px 14px}
+.open-btn{min-height:38px;font-size:14px;padding:8px 18px}
+/* chips and segmented controls */
+.chip,.chips.segc,.seg,.cancelq{border-radius:999px!important}
+.segc .chip,.seg .chip{border-radius:999px!important}
+.chip{min-height:34px;transition:transform .4s var(--spring),background-color .25s var(--ease),color .25s var(--ease)}
+.chip:active{transform:scale(.95)}
+/* round icon buttons */
+.circle{border-radius:50%!important;box-shadow:0 0 0 .5px var(--line),0 1px 4px rgba(16,24,40,.08)}
+.icon{border-radius:50%}.icon:active{background:var(--field);transform:scale(.9)}
+/* floating action button: capsule */
+.fab{border-radius:999px!important;padding:14px 24px 14px 18px!important;box-shadow:0 8px 22px color-mix(in srgb,var(--primary) 38%,transparent)!important;transition:transform .4s var(--spring),filter .2s}
+.fab:active{transform:scale(.94);filter:brightness(.93)}
+/* plain text buttons */
+.more-rows,.cancelq{color:var(--primary);background:transparent;font-weight:600}
+.more-rows:active,.cancelq:active{opacity:.5}
+@media (prefers-reduced-motion:reduce){.btn,.chip,.fab,.icon{transition:none}.btn:active,.chip:active,.fab:active,.icon:active{transform:none}}
