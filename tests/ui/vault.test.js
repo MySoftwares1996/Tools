@@ -1,6 +1,26 @@
 exports.name = 'vault';
 const names = p => p.$$eval('.card.entry .name', n => n.map(x => x.textContent));
 exports.cases = [
+  { name: 'one saved backup password: no prompt for backup-now or auto-backup, and it can be changed', run: async (browser, h, assert) => {
+    const { page: p, errors } = await h.open(browser);
+    await p.evaluate(() => { window.__st.settings.backupPw = true; window.onNative('backuppw', JSON.stringify({ ok: true, message: 'x' })); });
+    await p.click('nav [data-t=settings]'); await p.click('[data-a=goBackup]'); await p.waitForTimeout(300);
+    assert.ok(await p.$('[data-a=changePw]'), 'Backup password card is shown');
+    await p.click('[data-a=backupNow]'); await p.waitForTimeout(300);
+    assert.ok(!(await p.$('#pw1')), 'no password prompt for Back up now');
+    assert.ok((await p.evaluate(() => window.__st.calls)).includes('backupNow:0'), 'saved password is used (empty = saved)');
+    await p.click('[data-a=changePw]'); await p.waitForTimeout(300);
+    assert.ok(await p.$('#pw2'), 'change sheet asks twice');
+    await p.fill('#pw1', 'short'); await p.fill('#pw2', 'short'); await p.click('[data-a=pwOk]'); await p.waitForTimeout(200);
+    assert.ok(await p.$('#pw1'), 'weak password is refused');
+    await p.fill('#pw1', 'Tools#Safe2027'); await p.fill('#pw2', 'Tools#Safe2027'); await p.click('[data-a=pwOk]'); await p.waitForTimeout(300);
+    assert.ok((await p.evaluate(() => window.__st.calls)).includes('setBackupPassword:14'), 'new password sent to the app');
+    await p.evaluate(() => { window.__st.settings.autoOn = false; }); await p.evaluate(() => window.onNative('backuppw', JSON.stringify({ ok: true, message: 'Backup password saved' }))); await p.waitForTimeout(400);
+    await p.click('[data-a=autoOn]'); await p.waitForTimeout(300);
+    assert.ok(!(await p.$('#pw1')), 'no prompt to turn on auto-backup');
+    assert.ok((await p.evaluate(() => window.__st.calls)).includes('setAutoBackup:true:0'));
+    assert.deepStrictEqual(errors, []); await p.close();
+  } },
   { name: 'sorting, counts and empty state', run: async (browser, h, assert) => {
     const { page: p, errors } = await h.open(browser, { fixture: { entries: [
       { id: '1', type: 'WEB', name: 'Zeta', username: 'a', secret: 'Zz#9kQ!mP2xL7v', history: [], changed: 100 },

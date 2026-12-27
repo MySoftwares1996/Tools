@@ -306,7 +306,7 @@ class MainActivity : FragmentActivity() {
         .put("uiVersion", UiUpdater.activeVersion(this)).put("onboarded", prefs.getBoolean("onboarded", false))
         .put("broken", vaultBroken).put("historyKeep", prefs.getInt("history_keep", Config.HISTORY_KEEP_DEFAULT))
             .put("autoLockSec", prefs.getInt("auto_lock_s", (Config.AUTO_LOCK_MS / 1000).toInt())).put("clipSec", prefs.getInt("clip_s", (Config.CLIPBOARD_CLEAR_MS / 1000).toInt())).put("theme", prefs.getInt("theme", 0)).put("textZoom", prefs.getInt("text_zoom", 100)).put("remindHour", Reminders.hour(this@MainActivity)).put("haptics", prefs.getBoolean("haptics", true)).put("secure", prefs.getBoolean("secure", false)).put("widgetNames", prefs.getBoolean("widget_names", true)).put("accent", prefs.getInt("accent", 0))
-        .put("autoOn", prefs.getBoolean("auto_on", false)).put("autoDays", prefs.getInt("auto_days", 1))
+        .put("backupPw", AutoBackup.hasPassword(this)).put("autoOn", prefs.getBoolean("auto_on", false)).put("autoDays", prefs.getInt("auto_days", 1))
         .put("lastAuto", prefs.getLong("last_auto", 0)).put("lastAutoMsg", prefs.getString("last_auto_msg", "") ?: "").put("folderName", folderName ?: JSONObject.NULL).put("lastBackup", prefs.getLong("last_backup", 0))
 
     private fun emit(event: String, payload: JSONObject) = runOnUiThread {
@@ -695,8 +695,13 @@ class MainActivity : FragmentActivity() {
                     check(unlocked) { "Vault is locked, unlock and try again" }
                     check(!vaultBroken) { "Saved data could not be read, so there is nothing safe to back up" }
                     val tree = treeUri ?: error("Choose a backup folder first")
+                    // An empty password means "use the saved one"; a typed one is checked and becomes the saved one.
+                    val pw = if (password.isNotEmpty()) {
+                        require(password.length >= Config.MIN_BACKUP_PASSWORD) { "Password must be at least ${Config.MIN_BACKUP_PASSWORD} characters" }
+                        AutoBackup.setPassword(this@MainActivity, password); password
+                    } else AutoBackup.savedPassword(this@MainActivity) ?: error("Set a backup password first")
                     val bytes = withContext(Dispatchers.Default) {
-                        Backup.encrypt(Backup.buildPayload(this@MainActivity, synchronized(entries) { entries.toList() }), password)
+                        Backup.encrypt(Backup.buildPayload(this@MainActivity, synchronized(entries) { entries.toList() }), pw)
                     }
                     val savedAs = withContext(Dispatchers.IO) { Backup.writeToFolder(this@MainActivity, tree, bytes) }
                     val now = System.currentTimeMillis()
@@ -705,6 +710,18 @@ class MainActivity : FragmentActivity() {
                 } catch (e: Exception) { r.put("message", "Backup failed: ${e.message}") }
                 emit("backup", r)
             }
+        }
+
+        /** Sets or changes the one backup password (used by manual and automatic backups). Older backups keep their own password. */
+        @JavascriptInterface fun setBackupPassword(password: String) {
+            val r = JSONObject()
+            try {
+                check(unlocked) { "Vault is locked, unlock and try again" }
+                require(password.length >= Config.MIN_BACKUP_PASSWORD) { "Password must be at least ${Config.MIN_BACKUP_PASSWORD} characters" }
+                AutoBackup.setPassword(this@MainActivity, password)
+                r.put("ok", true).put("message", "Backup password saved")
+            } catch (e: Exception) { r.put("ok", false).put("message", "Could not save the password: ${e.message}") }
+            emit("backuppw", r)
         }
 
         /** Turns scheduled backup on/off. Turning it on makes one backup straight away, to prove it works. */

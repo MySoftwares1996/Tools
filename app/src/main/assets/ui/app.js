@@ -605,6 +605,7 @@
       '<p class="muted" style="font-size:18px;margin:10px 0 24px">' + S.entries.length + ' saved item' + (S.entries.length === 1 ? '' : 's') + '</p>' +
       bigCard('📁', 'Backup folder', (i.folderName ? 'Saving to: ' + esc(i.folderName) : 'No folder chosen yet.') +
         '\nTap to choose. In the picker open the ☰ menu, select Google Drive, then pick or create a folder.', 'chooseFolder') +
+      (typeof N.setBackupPassword === 'function' ? bigCard('🔑', i.backupPw ? 'Backup password' : 'Set backup password', i.backupPw ? 'Saved on this phone and used for every backup, including the automatic one.\nTap to change it. Backups you already made keep the password they were made with.' : 'Choose one password for all your backups. It is saved on this phone, so you are not asked each time.', 'changePw') : '') +
       bigCard('☁️', 'Back up now', (i.folderName ? 'Saves an encrypted file named Tools-Backup_date_time.tlb into that folder (the newest 10 are kept).' : 'Choose a folder first.') + esc(last), 'backupNow') +
       autoCard(i) +
       bigCard('♻️', 'Restore from backup', 'Pick a backup file. Items are merged into your vault; nothing is deleted.', 'restorePick');
@@ -613,7 +614,7 @@
     var last = i.lastAuto ? '\nLast auto-backup: ' + new Date(i.lastAuto).toLocaleString() : '';
     var fail = i.lastAutoMsg && i.lastAutoMsg !== 'OK' ? '\n⚠ Last problem: ' + i.lastAutoMsg : '';
     if (!i.folderName) return '<div class="card"><h3 style="margin:0 0 6px;font-weight:500">🕑 Auto-backup</h3><p class="muted" style="margin:0">Choose a backup folder first, then you can schedule backups.</p></div>';
-    if (!i.autoOn) return bigCard('🕑', 'Auto-backup', 'Back up by itself on a schedule, to the folder above. You set the password once.', 'autoOn');
+    if (!i.autoOn) return bigCard('🕑', 'Auto-backup', 'Back up by itself on a schedule, to the folder above. It uses your backup password.', 'autoOn');
     var d = i.autoDays || 1;
     return '<div class="card"><h3 style="margin:0 0 6px;font-weight:500">🕑 Auto-backup is on</h3><p class="muted" style="margin:0;white-space:pre-line">Runs about 2:30 at night when on Wi-Fi or data. Needs the phone to be on.' + esc(last) + esc(fail) + '</p>' +
       '<div class="chips" style="margin-top:12px"><button class="chip' + (d === 1 ? ' on' : '') + '" data-a="autoDays" data-d="1">Every night</button>' +
@@ -961,8 +962,8 @@
   /* a new backup password protects every password you own, so it must be hard to guess (restoring older backups still accepts any password) */
   function backupPwOk(pw) { return pw.length >= 10 && strengthText(pw, 'WEB') !== 'Weak'; }
   function pwSheet(confirm, action) {
-    sheet('<h2>' + (confirm ? 'Set backup password' : 'Backup password') + '</h2>' +
-      (confirm ? '<p class="muted">You need this password to restore. If you forget it, the backup cannot be opened.</p>' : '') +
+    sheet('<h2>' + (action === 'setpw' ? (S.info.backupPw ? 'Change backup password' : 'Set backup password') : confirm ? 'Set backup password' : 'Backup password') + '</h2>' +
+      (confirm ? '<p class="muted">You need this password to restore. If you forget it, the backup cannot be opened.' + (action === 'setpw' && S.info.backupPw ? ' Backups you already made keep the password they were made with.' : ' It is saved on this phone (encrypted) and used for every backup, so you are not asked again.') + '</p>' : '') +
       '<input class="in" id="pw1" type="password" placeholder="' + (confirm ? 'Password (10+ characters)' : 'Password') + '">' +
       (confirm ? '<div class="meter"><i id="pwMeter"></i></div><p class="muted" id="pwHint" style="margin:4px 4px 10px;font-size:13px">Use 10 or more characters, mixing letters and numbers.</p>' : '') +
       (confirm ? '<input class="in" id="pw2" type="password" placeholder="Repeat password">' : '') +
@@ -1165,7 +1166,7 @@
       S.cards = S.cards.filter(function (x) { return x.id !== t.dataset.id; });
       N.saveCards(JSON.stringify(S.cards)); draft && (draft.added = []); closeOverlay(); renderList();
     },
-    autoOn: function () { pwSheet(true, 'auto'); },
+    autoOn: function () { if (S.info.backupPw) { N.setAutoBackup(true, 1, ''); toast('Turning on…'); } else pwSheet(true, 'auto'); },
     autoOff: function () { N.setAutoBackup(false, 1, ''); },
     autoDays: function (t) { N.setAutoBackup(true, parseInt(t.dataset.d, 10), ''); toast('Updating schedule…'); },
     scanQr: function () { N.scanQr(); },
@@ -1194,7 +1195,8 @@
     checkUpd: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); N.checkUpdates(true); },
     back: function () { refreshInfo(); go('vault'); },
     chooseFolder: function () { N.chooseFolder(); },
-    backupNow: function () { if (!S.info.folderName) return toast('Choose a backup folder first'); pwSheet(true, 'backup'); },
+    backupNow: function () { if (!S.info.folderName) return toast('Choose a backup folder first'); if (S.info.backupPw) { toast('Encrypting backup…'); N.backupNow(''); } else pwSheet(true, 'backup'); },
+    changePw: function () { pwSheet(true, 'setpw'); },
     type: function (t) {
       var type = t.dataset.t; overlay.dataset.type = type;
       overlay.querySelectorAll('.seg .chip').forEach(function (c) { c.classList.toggle('on', c === t); });
@@ -1237,8 +1239,8 @@
       if (pw.length < 8) return toast('Password must be at least 8 characters');
       if (t.dataset.confirm === '1' && !backupPwOk(pw)) return toast('Choose a stronger backup password: 10+ characters mixing letters and numbers');
       if (t.dataset.confirm === '1' && pw !== val('pw2')) return toast('Passwords do not match');
-      closeOverlay(); toast(t.dataset.do === 'restore' ? 'Restoring…' : 'Encrypting backup…');
-      if (t.dataset.do === 'backup') N.backupNow(pw); else if (t.dataset.do === 'auto') N.setAutoBackup(true, 1, pw); else N.restore(pw);
+      closeOverlay(); toast(t.dataset.do === 'restore' ? 'Restoring…' : t.dataset.do === 'setpw' ? 'Saving…' : 'Encrypting backup…');
+      if (t.dataset.do === 'setpw') N.setBackupPassword(pw); else if (t.dataset.do === 'backup') N.backupNow(pw); else if (t.dataset.do === 'auto') N.setAutoBackup(true, 1, pw); else N.restore(pw);
     },
     installApk: function () { N.installApk(); },
     reloadUi: function () { N.reload(); }
@@ -1311,6 +1313,7 @@
       case 'locked': try { if (E && E.cancel) E.cancel(); } catch (x) {} closeEditor(); closeViewer(); draft = null; S.entries = []; S.cards = []; S.notes = []; S.dates = []; S.qr = null; refreshInfo(); S.checked = false; go('lock'); break;
       case 'folder': S.info.folderName = d.name; if (S.screen === 'backup') go('backup'); break;
       case 'backup': S.info.lastBackup = d.lastBackup || S.info.lastBackup; toast(d.message); if (S.screen === 'backup') go('backup'); break;
+      case 'backuppw': toast(d.message); refreshInfo(); if (S.screen === 'backup') go('backup'); break;
       case 'autobackup': toast(d.message); refreshInfo(); if (S.screen === 'backup') go('backup'); break;
       case 'importFile': importCsv(d.text); break;
       case 'restorePicked': pwSheet(false, 'restore'); break;

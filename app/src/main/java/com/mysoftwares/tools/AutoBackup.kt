@@ -24,6 +24,8 @@ object AutoBackup {
 
     fun hasPassword(ctx: Context) = try { pwStore(ctx).loadText() != null } catch (e: Exception) { false }
     fun setPassword(ctx: Context, pw: String) = pwStore(ctx).saveText(pw)
+    /** The one saved backup password, used for manual and scheduled backups alike. */
+    fun savedPassword(ctx: Context): String? = try { pwStore(ctx).loadText() } catch (e: Exception) { null }
 
     /** Makes one backup now. Throws if something is wrong. */
     fun run(ctx: Context): String {
@@ -51,8 +53,7 @@ object AutoBackup {
 
     fun disable(ctx: Context) {
         WorkManager.getInstance(ctx).cancelUniqueWork(WORK)
-        prefs(ctx).edit().putBoolean("auto_on", false).apply()
-        java.io.File(ctx.filesDir, "autopw.bin").delete()
+        prefs(ctx).edit().putBoolean("auto_on", false).apply()   // the saved backup password stays: manual backups still use it
     }
 
     fun notifyFailure(ctx: Context, msg: String) {

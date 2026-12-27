@@ -32,6 +32,7 @@ const FIXTURE = function (opts) {
     listScans: () => JSON.stringify([{ name: 'scan-1.pdf', size: 5000, time: 1 }]), scanTitles: () => '{}',
     logText: () => 'log', notificationsOn: () => true, replaceImage: () => true,
     ocrScan: n => { rec('ocr', n); setTimeout(() => window.onNative('ocr', JSON.stringify({ name: n, text: 'Hello world\nInvoice 42' })), 30); },
+    backupNow: pw => rec('backupNow', pw.length), setBackupPassword: pw => rec('setBackupPassword', pw.length), setAutoBackup: (on, d, pw) => rec('setAutoBackup', on + ':' + pw.length),
     copy: (l, v, s) => rec('copy', v.length + ':' + s)
   };
   window.Native = new Proxy(base, { get: (t, k) => (k in t) ? (...a) => { st.calls.push('N.' + String(k)); return t[k](...a); } : (...a) => { st.calls.push('N.' + String(k)); return ''; } });
