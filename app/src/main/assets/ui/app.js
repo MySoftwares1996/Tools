@@ -595,7 +595,7 @@
       (S.tab === 'vault' ? '<div class="chips" id="chips"></div>' : '') + '<div id="list"></div>' +
       (S.tab !== 'scan' && S.tab !== 'settings' ? '<button class="fab" data-a="add">' + svg('plus', 22) + '<b>Add</b></button>' : '') +
       '<nav class="nav"><i class="navpill"></i>' + navs.map(function (n) {
-        return '<button class="' + (S.tab === n[0] ? 'on' : '') + '" data-a="tab" data-t="' + n[0] + '"><span>' + n[1] + '</span>' + n[2] + '</button>';
+        return '<button class="' + (S.tab === n[0] ? 'on' : '') + '" data-a="tab" data-t="' + n[0] + '" aria-label="' + n[2] + '"' + (S.tab === n[0] ? ' aria-current="page"' : '') + '><span>' + n[1] + '</span><em>' + n[2] + '</em></button>';
       }).join('') + '</nav>';
   }
   function backupHTML() {

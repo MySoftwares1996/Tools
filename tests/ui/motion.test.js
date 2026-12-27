@@ -1,12 +1,14 @@
 exports.name = 'motion';
 exports.cases = [
-  { name: 'tab bar highlight follows the selected tab and taps send a haptic tick', run: async (browser, h, assert) => {
+  { name: 'tab bar: only the selected tab expands into a pill showing its name; taps send a haptic tick', run: async (browser, h, assert) => {
     const { page: p, errors } = await h.open(browser);
-    const pos = () => p.evaluate(() => { const n = document.querySelector('.nav'), on = n.querySelector('button.on'), pl = n.querySelector('.navpill'); return { want: on.offsetLeft, got: new DOMMatrix(getComputedStyle(pl).transform).m41, w: pl.offsetWidth, ow: on.offsetWidth, label: on.textContent.trim() }; });
-    await p.waitForTimeout(700);
-    let a = await pos(); assert.ok(Math.abs(a.got - a.want) < 2 && Math.abs(a.w - a.ow) < 2, JSON.stringify(a));
+    const info = () => p.evaluate(() => [...document.querySelectorAll('.nav button')].map(b => ({ t: b.dataset.t, w: Math.round(b.getBoundingClientRect().width), label: Math.round(b.querySelector('em').getBoundingClientRect().width), on: b.classList.contains('on'), name: b.getAttribute('aria-label') })));
+    await p.waitForTimeout(800);
+    let a = await info(); let on = a.find(x => x.on), off = a.filter(x => !x.on);
+    assert.strictEqual(on.t, 'vault'); assert.ok(on.w > off[0].w * 1.6, 'selected tab is wider: ' + JSON.stringify(a)); assert.ok(on.label > 20, 'selected tab shows its name');
+    assert.ok(off.every(x => x.label < 2), 'other tabs show only an icon'); assert.ok(a.every(x => x.name), 'every tab keeps its accessible name');
     await p.click('nav [data-t=ids]'); await p.waitForTimeout(900);
-    a = await pos(); assert.strictEqual(a.label, 'IDs'); assert.ok(Math.abs(a.got - a.want) < 2, JSON.stringify(a));
+    a = await info(); on = a.find(x => x.on); assert.strictEqual(on.t, 'ids'); assert.ok(on.label > 10 && a.find(x => x.t === 'vault').label < 2, JSON.stringify(a));
     assert.ok((await p.evaluate(() => window.__st.calls)).includes('N.haptic'));
     assert.deepStrictEqual(errors, []); await p.close();
   } },

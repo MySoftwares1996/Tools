@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (UI v31)
+- **Expanding-pill tab bar:** icons only, the selected tab opens into a pill with its name.
 - **Settings tab** in the bottom bar: Lock now, Settings, Security check, Backup & restore and Check for updates moved there from the ⋯ menu, which is removed.
 
 ## UI v30 + build-27
