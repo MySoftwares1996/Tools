@@ -14,6 +14,7 @@
     ids: '<rect x="3" y="6" width="18" height="13" rx="3"/><circle cx="9" cy="12" r="2"/><path d="M6.5 16.5c.6-1.6 4.4-1.6 5 0M14 11h4M14 14.5h3"/>',
     scan: '<path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M4 12h16"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/>',
     pin: '<path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z"/><path d="M12 13.5V20"/>',
     trash: '<path d="M4.5 7h15M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7M6.5 7l.8 11.3c.1 1 .9 1.7 1.9 1.7h5.6c1 0 1.8-.7 1.9-1.7L17.5 7"/>',
     share: '<path d="M12 15V4M8 7.5L12 3.5l4 4"/><path d="M6.5 11H6a2 2 0 00-2 2v5a2 2 0 002 2h12a2 2 0 002-2v-5a2 2 0 00-2-2h-.5"/>',
@@ -584,15 +585,15 @@
       '<p class="muted" style="margin-top:20px">Backups are encrypted with the password you set when you made them.</p>';
   }
   function vaultHTML() {
-    var titles = { vault: 'Tools', notes: 'Notes', dates: 'Dates', ids: 'IDs & photos', scan: 'Scan' };
-    var searchable = S.tab !== 'scan';
-    var navs = [['vault', svg('vault'), 'Vault'], ['notes', svg('notes'), 'Notes'], ['dates', svg('dates'), 'Dates'], ['ids', svg('ids'), 'IDs'], ['scan', svg('scan'), 'Scan']];
+    var titles = { vault: 'Tools', notes: 'Notes', dates: 'Dates', ids: 'IDs & photos', scan: 'Scan', settings: 'Settings' };
+    var searchable = S.tab !== 'scan' && S.tab !== 'settings';
+    var navs = [['vault', svg('vault'), 'Vault'], ['notes', svg('notes'), 'Notes'], ['dates', svg('dates'), 'Dates'], ['ids', svg('ids'), 'IDs'], ['scan', svg('scan'), 'Scan'], ['settings', svg('gear'), 'Settings']];
     return '<div class="top"><div class="grow"><h1>' + titles[S.tab] + '</h1><div class="muted" id="count"></div></div>' +
-      '<button class="circle" data-a="menu" aria-label="Menu">' + svg('dots', 22) + '</button></div><div id="bannerBox"></div>' +
+      '</div><div id="bannerBox"></div>' +
       (searchable ? '<div class="sw"><div class="swin"><input class="search" id="q" placeholder="Search" autocomplete="off" value="' + esc(S.q) + '">' +
         '<button class="clr' + (S.q ? '' : ' hidden') + '" id="clr" data-a="clearQ">✕</button></div><button class="cancelq" data-a="cancelQ">Cancel</button></div>' : '') +
       (S.tab === 'vault' ? '<div class="chips" id="chips"></div>' : '') + '<div id="list"></div>' +
-      (S.tab !== 'scan' ? '<button class="fab" data-a="add">' + svg('plus', 22) + '<b>Add</b></button>' : '') +
+      (S.tab !== 'scan' && S.tab !== 'settings' ? '<button class="fab" data-a="add">' + svg('plus', 22) + '<b>Add</b></button>' : '') +
       '<nav class="nav"><i class="navpill"></i>' + navs.map(function (n) {
         return '<button class="' + (S.tab === n[0] ? 'on' : '') + '" data-a="tab" data-t="' + n[0] + '"><span>' + n[1] + '</span>' + n[2] + '</button>';
       }).join('') + '</nav>';
@@ -622,10 +623,10 @@
 
   /* ---------- vault list ---------- */
   function renderList() {
-    ({ vault: renderVault, notes: renderNotes, dates: renderDates, ids: renderIds, scan: renderScan })[S.tab]();
-    if (S.q && S.tab !== 'scan') addAlso();
+    ({ vault: renderVault, notes: renderNotes, dates: renderDates, ids: renderIds, scan: renderScan, settings: renderHub })[S.tab]();
+    if (S.q && S.tab !== 'scan' && S.tab !== 'settings') addAlso();
     var L = document.getElementById('list'), none = !!L.querySelector(':scope>.empty');
-    L.classList.toggle('grp', S.tab === 'vault' && !none); L.classList.toggle('sep', S.tab !== 'vault' && !none);
+    L.classList.toggle('grp', (S.tab === 'vault' || S.tab === 'settings') && !none); L.classList.toggle('sep', S.tab !== 'vault' && S.tab !== 'settings' && !none);
     a11y(L);   // the list is redrawn often: keep icon-only buttons labelled for screen readers
   }
   function addAlso() {
@@ -666,6 +667,19 @@
     return '<div class="empty"><div class="big-emoji">' + emoji + '</div><p style="font-size:20px;margin:12px 0 4px">' + t1 + '</p><p class="muted" style="margin:0">' + t2 + '</p></div>';
   }
   function capRows(items) { var cap = 150 * (S.pages || 1); return { rows: items.slice(0, cap), more: items.length > cap ? '<button class="more-rows" data-a="moreRows">Show more (' + (items.length - cap) + ' left)</button>' : '' }; }
+  function renderHub() {
+    var n = audit().bad, i = S.info;
+    function row(a, hue, emoji, name, sub) {
+      return '<div class="card setrow" data-a="' + a + '" role="button" tabindex="0"><span class="tile" style="--h:' + hue + '">' + emoji + '</span><div class="grow"><div class="name">' + name + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>' + svg('chevron', 18) + '</div>';
+    }
+    document.getElementById('count').textContent = 'Security, backup and preferences';
+    document.getElementById('list').innerHTML =
+      row('lockNow', 20, '🔒', 'Lock now', 'Ask for your fingerprint or PIN again') +
+      row('goSettings', 215, '⚙️', 'Settings', 'Text size, theme, auto-lock') +
+      row('goSecurity', n ? 350 : 140, '🛡️', 'Security check', n ? n + ' to fix' : 'All good') +
+      row('goBackup', 190, '☁️', 'Backup &amp; restore', i.lastBackup ? 'Last backup ' + new Date(i.lastBackup).toLocaleDateString() : 'Encrypted copy on Google Drive') +
+      row('checkUpd', 270, '⬇️', 'Check for updates', 'Version ' + esc(i.versionName) + ' · interface ' + esc(i.uiVersion));
+  }
   function renderNotes() {
     var q = S.q.toLowerCase();
     var shown = S.notes.filter(function (n) { return !q || (n.title + ' ' + n.body).toLowerCase().indexOf(q) >= 0; })
@@ -955,15 +969,6 @@
       '<div class="actions"><button class="btn ghost" data-a="close">Cancel</button>' +
       '<button class="btn" data-a="pwOk" data-do="' + action + '" data-confirm="' + (confirm ? 1 : 0) + '">OK</button></div>');
   }
-  function menuToggle() {
-    var m = document.getElementById('menuBox');
-    if (m) { m.remove(); return; }
-    var d = document.createElement('div'); d.id = 'menuBox'; d.className = 'menu';
-    var n = audit().bad;
-    d.innerHTML = '<button data-a="lockNow">🔒 Lock now</button><button data-a="goSettings">Settings</button><button data-a="goSecurity">Security check' + (n ? ' (' + n + ' to fix)' : '') + '</button><button data-a="goBackup">Backup &amp; restore</button>' +
-      '<button data-a="checkUpd">Check for updates (v' + esc(S.info.versionName) + ' · ui ' + esc(S.info.uiVersion) + ')</button>';
-    document.body.appendChild(d);
-  }
   function banner(text, label, action) {
     var b = document.getElementById('bannerBox'); if (!b) return;
     b.innerHTML = '<div class="banner"><span>' + text + '</span><button class="btn" data-a="' + action + '">' + label + '</button></div>';
@@ -1185,7 +1190,6 @@
     moreRows: function () { S.pages = (S.pages || 1) + 1; renderList(); },
     toggleSort: function () { S.sort = S.sort === 'new' ? 'az' : 'new'; renderList(); },
     filter: function (t) { S.filter = t.dataset.f; S.pages = 1; renderList(); },
-    menu: menuToggle,
     goBackup: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('backup'); },
     checkUpd: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); N.checkUpdates(true); },
     back: function () { refreshInfo(); go('vault'); },

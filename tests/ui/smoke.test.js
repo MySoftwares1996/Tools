@@ -1,6 +1,22 @@
 // Presses every button on every screen with realistic data and fails on any script error.
 exports.name = 'smoke';
-exports.cases = [{ name: 'clicking every control raises no errors', run: async (browser, h, assert) => {
+exports.cases = [
+  { name: 'Settings tab holds lock, settings, security, backup and updates; no menu button remains', run: async (browser, h, assert) => {
+    const { page: p, errors } = await h.open(browser);
+    assert.ok(!(await p.$('[data-a=menu]')), 'old three-dot menu is gone');
+    await p.click('nav [data-t=settings]'); await p.waitForTimeout(400);
+    const acts = await p.$$eval('#list .setrow', n => n.map(x => x.dataset.a));
+    assert.deepStrictEqual(acts, ['lockNow', 'goSettings', 'goSecurity', 'goBackup', 'checkUpd']);
+    assert.ok(!(await p.$('.fab')), 'no Add button on Settings');
+    await p.click('#list [data-a=goSettings]'); await p.waitForTimeout(400);
+    assert.ok(await p.$('[data-k=theme]'), 'preferences screen opens');
+    await p.evaluate(() => window.Tools.back()); await p.waitForTimeout(400);
+    assert.ok(await p.$('#list .setrow'), 'back returns to the Settings tab');
+    await p.click('#list [data-a=lockNow]'); await p.click('#list [data-a=checkUpd]');
+    const calls = await p.evaluate(() => window.__st.calls);
+    assert.ok(calls.includes('N.lockNow') && calls.includes('N.checkUpdates'), 'lock and update check reach the app');
+    assert.deepStrictEqual(errors, []); await p.close();
+  } },{ name: 'clicking every control raises no errors', run: async (browser, h, assert) => {
   const { page: p, errors } = await h.open(browser);
   const sweep = async () => {
     const n = await p.$$eval('[data-a]', els => els.length);
@@ -16,7 +32,7 @@ exports.cases = [{ name: 'clicking every control raises no errors', run: async (
   for (const s of ['goSettings', 'goSecurity', 'goBackup', 'goTrash', 'goLog', 'goEmergency']) {
     await p.evaluate(() => { try { while (window.Tools.back()) { } } catch (e) { } });
     await p.evaluate(() => document.querySelector('nav [data-a]').click()); await p.waitForTimeout(120);
-    await p.evaluate(() => document.querySelector('[data-a=menu]').click());
+    await p.evaluate(() => document.querySelector('nav [data-t=settings]').click());
     await p.evaluate(s => { const x = document.querySelector('[data-a=' + s + ']'); x && x.click(); }, s); await p.waitForTimeout(200);
     await sweep();
   }

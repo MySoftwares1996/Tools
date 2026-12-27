@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased (UI v30 + new APK for the icon)
+## Unreleased (UI v31)
+- **Settings tab** in the bottom bar: Lock now, Settings, Security check, Backup & restore and Check for updates moved there from the ⋯ menu, which is removed.
+
+## UI v30 + build-27
 - **New look: Modern Professional** (style C chosen by the owner): indigo accent, compact 10 px corners, solid cards, full-width tab bar, no glass blur. Light and dark themes retuned; contrast tests pass.
 - **New launcher icon** (Liquid Glass shield, themed-icon version for Android 13+).
 - **Large-data fixes:** the v28 `:has()` rule made big lists slow (4,000 logins took 22 s to draw; now 0.7 s). Lists show 150 rows with "Show more". Search waits a moment on big vaults. Form fields have the same length limits as the app.

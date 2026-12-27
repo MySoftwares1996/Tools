@@ -17,7 +17,7 @@ exports.cases = [
   } },
   { name: 'large title collapses into a glass title bar when scrolling', run: async (browser, h, assert) => {
     const { page: p } = await h.open(browser);
-    await p.evaluate(() => document.querySelector('[data-a=menu]').click());
+    await p.evaluate(() => document.querySelector('nav [data-t=settings]').click());
     await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); await p.waitForTimeout(500);
     assert.ok(!(await p.evaluate(() => document.getElementById('minibar').classList.contains('on'))));
     await p.evaluate(() => window.scrollTo({ top: 400, behavior: 'instant' })); await p.waitForTimeout(300);
@@ -28,7 +28,7 @@ exports.cases = [
   } },
   { name: 'vibration switch is offered and applied', run: async (browser, h, assert) => {
     const { page: p } = await h.open(browser);
-    await p.evaluate(() => document.querySelector('[data-a=menu]').click());
+    await p.evaluate(() => document.querySelector('nav [data-t=settings]').click());
     await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); await p.waitForTimeout(400);
     assert.strictEqual(await p.getAttribute('[data-k=haptics]', 'aria-checked'), 'true');
     await p.click('[data-k=haptics]'); await p.waitForTimeout(200);
@@ -40,7 +40,7 @@ exports.cases = [
   } },
   { name: 'settings headings get tinted icon tiles and 3-way choices become segmented controls', run: async (browser, h, assert) => {
     const { page: p } = await h.open(browser);
-    await p.evaluate(() => document.querySelector('[data-a=menu]').click());
+    await p.evaluate(() => document.querySelector('nav [data-t=settings]').click());
     await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); await p.waitForTimeout(400);
     assert.ok((await p.$$('.card h3 .tile')).length >= 5);
     assert.ok(await p.$('.chips.segc [data-k=theme]'), 'theme is a segmented control'); await p.close();

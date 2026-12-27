@@ -33,7 +33,7 @@ exports.cases = [
   { name: 'new backup passwords must be strong, restore password is not checked', run: async (browser, h, assert) => {
     const { page: p } = await h.open(browser);
     const tryPw = async (pw, confirm) => {
-      await p.evaluate(c => { document.querySelector('[data-a=menu]').click(); }, 0);
+      await p.evaluate(c => { document.querySelector('nav [data-t=settings]').click(); }, 0);
       await p.evaluate(() => document.querySelector('[data-a=goBackup]').click()); await p.waitForTimeout(150);
       await p.evaluate(c => document.querySelector(c ? '[data-a=backupNow]' : '[data-a=restorePick]').click(), confirm); await p.waitForTimeout(400);
       if (!confirm) await p.evaluate(() => window.onNative('restorePicked', '{}')), await p.waitForTimeout(400);
