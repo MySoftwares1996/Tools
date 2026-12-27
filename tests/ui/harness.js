@@ -10,9 +10,9 @@ const FIXTURE = function (opts) {
       { id: '1', type: 'WEB', name: 'GitHub', link: 'https://github.com', username: 'me', secret: 'Xk#29!mPq7vL', history: [{ s: 'old1', t: 1 }], totp: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', changed: Date.now(), fav: true },
       { id: '2', type: 'BANK', name: 'HDFC', link: '', username: '', secret: '1234', history: [] },
       { id: '3', type: 'WEB', name: 'Dup', link: '', username: 'me', secret: 'Xk#29!mPq7vL', history: [] }],
-    notes: [{ id: 'n1', title: 'Wifi', body: 'abc', updated: 1, pin: true }],
-    dates: [{ id: 'd1', kind: 'birthday', title: 'Amma', month: 12, day: 25, year: 1960, remind: [0, 1] }],
-    cards: [{ id: 'c1', kind: 'pan', title: 'PAN', number: 'ABCDE1234F', note: 'n', front: 'm1', back: 'm2', expiry: '2027-01-05' }],
+    notes: opts.notes || [{ id: 'n1', title: 'Wifi', body: 'abc', updated: 1, pin: true }],
+    dates: opts.dates || [{ id: 'd1', kind: 'birthday', title: 'Amma', month: 12, day: 25, year: 1960, remind: [0, 1] }],
+    cards: opts.cards || [{ id: 'c1', kind: 'pan', title: 'PAN', number: 'ABCDE1234F', note: 'n', front: 'm1', back: 'm2', expiry: '2027-01-05' }],
     trash: [], calls: [], settings: {}, pages: opts.pages || ['#ff0000', '#00ff00', '#0000ff']
   };
   window.__st = st;

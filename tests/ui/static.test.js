@@ -6,6 +6,11 @@ const js = read('app/src/main/assets/ui/app.js'), kt = read('app/src/main/java/c
 const uniq = a => [...new Set(a)];
 exports.name = 'static';
 exports.cases = [
+  { name: 'no :has() selector is applied to the big list (it made large vaults take 20+ seconds to draw)', run: async (b, h, assert) => {
+    const css = read('app/src/main/assets/ui/style.css');
+    const bad = css.split('\n').filter(l => /#list[^{]*:has\(/.test(l));
+    assert.deepStrictEqual(bad, [], 'slow selectors on #list: ' + bad.join(' | '));
+  } },
   { name: 'every data-a action has a handler', run: async (b, h, assert) => {
     const used = uniq([...js.matchAll(/data-a="([A-Za-z]+)"/g)].map(m => m[1]));
     const handlers = new Set([...js.matchAll(/^\s{4}([A-Za-z]+):\s*(?:function|[A-Za-z]+\s*[,}])/gm)].map(m => m[1]));

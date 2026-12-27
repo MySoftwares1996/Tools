@@ -26,3 +26,6 @@ jobs:
       - name: Run UI tests
         working-directory: tests
         run: npm test
+      - name: Stress test (100,000 logins + 60,000 other records)
+        working-directory: tests
+        run: npm run stress

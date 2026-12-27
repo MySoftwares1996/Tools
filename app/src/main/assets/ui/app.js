@@ -76,7 +76,8 @@
     mb.classList.toggle('on', window.scrollY > 56 && !!mb.firstChild.textContent);
   }, { passive: true });
   function loadAll() { loadEntries(); loadNotes(); loadDates(); loadCards(); }
-  function loadEntries() { try { S.entries = JSON.parse(N.list()); } catch (e) { S.entries = []; } }
+  var AUD = null;
+  function loadEntries() { AUD = null; try { S.entries = JSON.parse(N.list()); } catch (e) { S.entries = []; } }
   function refreshInfo() { try { S.info = JSON.parse(N.state()); } catch (e) { S.info = {}; } applyTheme(); }
   function loadCards() { try { S.cards = JSON.parse(N.cards()); } catch (e) { S.cards = []; } }
   var KINDS = { aadhaar: ['🪪', 'Aadhaar'], pan: ['💳', 'PAN card'], licence: ['🚗', 'Driving licence'], passport: ['🛂', 'Passport'],
@@ -623,7 +624,9 @@
   function renderList() {
     ({ vault: renderVault, notes: renderNotes, dates: renderDates, ids: renderIds, scan: renderScan })[S.tab]();
     if (S.q && S.tab !== 'scan') addAlso();
-    a11y(document.getElementById('list'));   // the list is redrawn often: keep icon-only buttons labelled for screen readers
+    var L = document.getElementById('list'), none = !!L.querySelector(':scope>.empty');
+    L.classList.toggle('grp', S.tab === 'vault' && !none); L.classList.toggle('sep', S.tab !== 'vault' && !none);
+    a11y(L);   // the list is redrawn often: keep icon-only buttons labelled for screen readers
   }
   function addAlso() {
     var q = S.q.toLowerCase(), has = function (s) { return String(s || '').toLowerCase().indexOf(q) >= 0; };
@@ -637,6 +640,7 @@
       return '<button class="chip" data-a="alsoGo" data-t="' + k + '">' + L[k] + ' (' + c[k] + ')</button>'; }).join('');
     if (chips) document.getElementById('list').insertAdjacentHTML('beforeend', '<div class="also" style="grid-column:1/-1"><div class="gh">Also found in</div><div class="chips wrap">' + chips + '</div></div>');
   }
+  //   // security count is only recomputed when not searching (it cannot change while typing)
   function renderVault() {
     var q = S.q.toLowerCase();
     var shown = S.entries.filter(function (e) {
@@ -646,25 +650,28 @@
       var byName = a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
       return (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (S.sort === 'new' ? ((b.changed || 0) - (a.changed || 0)) || byName : byName);
     });
-    var bad = audit().bad;
+    var bad = (S.q && AUD !== null) ? AUD : (AUD = audit().bad);
     document.getElementById('count').innerHTML = S.entries.length + ' saved' + (bad ? ' · <a class="fixpill" data-a="goSecurity">⚠ ' + bad + ' to fix</a>' : '');
     var cnt = { all: S.entries.length, FAV: S.entries.filter(function (e) { return e.fav; }).length,
       WEB: S.entries.filter(function (e) { return e.type === 'WEB'; }).length, BANK: S.entries.filter(function (e) { return e.type === 'BANK'; }).length };
     document.getElementById('chips').innerHTML = [['all', 'All'], ['FAV', '★ Saved'], ['WEB', 'Websites'], ['BANK', 'Banking']].map(function (c) {
       return '<button class="chip' + (S.filter === c[0] ? ' on' : '') + '" data-a="filter" data-f="' + c[0] + '">' + c[1] + (cnt[c[0]] ? ' <small>' + cnt[c[0]] + '</small>' : '') + '</button>';
     }).join('') + '<button class="chip sortchip" data-a="toggleSort">↕ ' + (S.sort === 'new' ? 'Newest' : 'A–Z') + '</button>';
-    document.getElementById('list').innerHTML = shown.length ? shown.map(cardHTML).join('') :
+    var CAP = 150 * (S.pages || 1);
+    document.getElementById('list').innerHTML = shown.length ? shown.slice(0, CAP).map(cardHTML).join('') +
+      (shown.length > CAP ? '<button class="more-rows" data-a="moreRows">Show more (' + (shown.length - CAP) + ' left)</button>' : '') :
       ((S.q || S.filter !== 'all') && S.entries.length ? empty('🔍', 'No matches', 'Try a different word or filter') : empty('🔐', 'Nothing here yet', 'Tap Add to save a login or PIN'));
   }
   function empty(emoji, t1, t2) {
     return '<div class="empty"><div class="big-emoji">' + emoji + '</div><p style="font-size:20px;margin:12px 0 4px">' + t1 + '</p><p class="muted" style="margin:0">' + t2 + '</p></div>';
   }
+  function capRows(items) { var cap = 150 * (S.pages || 1); return { rows: items.slice(0, cap), more: items.length > cap ? '<button class="more-rows" data-a="moreRows">Show more (' + (items.length - cap) + ' left)</button>' : '' }; }
   function renderNotes() {
     var q = S.q.toLowerCase();
     var shown = S.notes.filter(function (n) { return !q || (n.title + ' ' + n.body).toLowerCase().indexOf(q) >= 0; })
       .sort(function (a, b) { return (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (b.updated || 0) - (a.updated || 0); });
     document.getElementById('count').textContent = S.notes.length + ' note' + (S.notes.length === 1 ? '' : 's');
-    var pinned = shown.filter(function (n) { return n.pin; }), seen = false;
+    var pinned = shown.filter(function (n) { return n.pin; }), seen = false, cp = capRows(shown); shown = cp.rows;
     function rel(t) {
       var d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t || Date.now()).setHours(0, 0, 0, 0)) / 86400000);
       return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 7 ? d + ' days ago' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -678,7 +685,7 @@
         '<div class="name">' + esc(n.title || 'Untitled') + '</div>' +
         '<div class="sub clamp">' + esc((n.body || '').slice(0, 160)) + '</div>' +
         '<div class="sub nmeta">' + rel(n.updated) + (words ? ' · ' + words + ' word' + (words > 1 ? 's' : '') : '') + '</div></div>';
-    }).join('') : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('📝', 'No notes yet', 'Tap Add to write one. Notes are encrypted.');
+    }).join('') + cp.more : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('📝', 'No notes yet', 'Tap Add to write one. Notes are encrypted.');
   }
   function renderDates() {
     var items = S.dates.map(function (d) { var o = nextOcc(d); return { d: d, o: o }; })
@@ -693,7 +700,8 @@
         '<div class="sub">' + fd.day + ' ' + MONTHS[fd.month - 1] + (fd.kind === 'birthday' && fd.year ? ' · turns ' + (f.o.date.getFullYear() - fd.year) : '') + '</div></div>';
     }
     function group(days) { return days === 0 ? 'Today' : days <= 7 ? 'Next 7 days' : days <= 30 ? 'This month' : 'Later'; }
-    document.getElementById('list').innerHTML = items.length ? hero + items.map(function (x) {
+    var cpd = capRows(items); var all = items; items = cpd.rows;
+    document.getElementById('list').innerHTML = all.length ? hero + items.map(function (x) {
       var d = x.d, days = x.o.days, bd = d.kind === 'birthday';
       var g = group(days), head = g !== lastGroup ? '<div class="gh">' + g + '</div>' : ''; lastGroup = g;
       var when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : 'In ' + days + ' days';
@@ -702,7 +710,7 @@
         '<div class="datebadge' + (bd ? ' bd' : '') + '"><b>' + d.day + '</b><span>' + MONTHS[d.month - 1].slice(0, 3) + '</span></div><div class="grow"><div class="name">' + (bd ? '🎂 ' : '⭐ ') + esc(d.title) + '</div>' +
         '<div class="sub">' + (bd ? 'Birthday' : 'Important date') + age + '</div></div>' +
         '<div class="pill' + (days <= 1 ? ' hot' : '') + '">' + when + '</div></div></div>';
-    }).join('') : empty('🎂', 'No dates yet', 'Add birthdays and important dates to get reminders.');
+    }).join('') + cpd.more : empty('🎂', 'No dates yet', 'Add birthdays and important dates to get reminders.');
   }
   function expDays(c) {
     if (!c.expiry) return null; var p = c.expiry.split('-'); if (p.length !== 3) return null;
@@ -719,11 +727,12 @@
     var qq = S.q.toLowerCase(), cards = S.cards.filter(function (x) { return !qq || (x.title || '').toLowerCase().indexOf(qq) >= 0 || (x.note || '').toLowerCase().indexOf(qq) >= 0 || ((KINDS[x.kind] || [])[1] || '').toLowerCase().indexOf(qq) >= 0; });
     var soon = S.cards.filter(function (c) { var d = expDays(c); return d !== null && d <= 30; });
     var banner = soon.length && !S.q ? '<div class="card warn"><b>' + soon.length + ' expiring soon</b><div class="sub">' + soon.map(function (c) { return esc(c.title); }).join(', ') + '</div></div>' : '';
-    document.getElementById('list').innerHTML = cards.length ? banner + cards.slice().sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1; }).map(function (c) {
+    var cpi = capRows(cards.slice().sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1; }));
+    document.getElementById('list').innerHTML = cards.length ? banner + cpi.rows.map(function (c) {
       var k = KINDS[c.kind] || KINDS.other, n = (c.front ? 1 : 0) + (c.back ? 1 : 0);
       return '<div class="card entry" data-a="viewCard" data-id="' + esc(c.id) + '" style="cursor:pointer"><div class="head"><div class="avatar idtile">' + k[0] + '</div>' +
         '<div class="grow"><div class="name">' + esc(c.title) + '</div><div class="sub">' + k[1] + (n ? ' · ' + n + ' photo' + (n > 1 ? 's' : '') : '') + '</div></div>' + (expPill(c) || svg('chevron', 18)) + '</div></div>';
-    }).join('') : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('🪪', 'No IDs or photos yet', 'Tap Add to keep an ID card or photo, encrypted on this phone.');
+    }).join('') + cpi.more : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('🪪', 'No IDs or photos yet', 'Tap Add to keep an ID card or photo, encrypted on this phone.');
   }
   var scanNames = {};
   function scanLabel(name) { return scanNames[name] || scanTitle(name); }
@@ -827,6 +836,7 @@
       '<div id="genBox">' + genPanelHTML(t) + '</div>' + histHTML(e) +
       '<div class="actions">' + (e ? '<button class="btn danger" data-a="del" data-id="' + esc(e.id) + '">Delete</button>' : '') +
       '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button></div>');
+    [['f_name', 200], ['f_link', 500], ['f_user', 300], ['f_secret', 500], ['f_totp', 300]].forEach(function (x) { var el = document.getElementById(x[0]); if (el) el.maxLength = x[1]; });   // same limits the app enforces when saving
     overlay.dataset.type = t; showStrength(); if (!e) focusField('f_name');
   }
   function noteSheet(n) {
@@ -970,7 +980,7 @@
     },
     edit: function (t) { entrySheet(find(t.dataset.id)); },
     add: function () { if (S.tab === 'ids') cardSheet(null); else if (S.tab === 'notes') noteSheet(null); else if (S.tab === 'dates') { dateSheet(null); N.requestNotifications(); } else entrySheet(null); },
-    tab: function (t) { var cur = document.querySelector('.nav button.on'); PILL_FROM = cur ? { x: cur.offsetLeft, w: cur.offsetWidth } : null; S.tab = t.dataset.t; S.q = ''; go('vault'); if (S.tab === 'dates' && !N.notificationsOn()) N.requestNotifications(); },
+    tab: function (t) { var cur = document.querySelector('.nav button.on'); PILL_FROM = cur ? { x: cur.offsetLeft, w: cur.offsetWidth } : null; S.tab = t.dataset.t; S.q = ''; S.pages = 1; go('vault'); if (S.tab === 'dates' && !N.notificationsOn()) N.requestNotifications(); },
     editNote: function (t) { noteSheet(S.notes.filter(function (n) { return n.id === t.dataset.id; })[0]); },
     saveNote: function (t) {
       var title = val('n_title').trim(), body = val('n_body');
@@ -1172,8 +1182,9 @@
       val.textContent = shown ? '••••••••' : e.secret; val.dataset.shown = shown ? '0' : '1';
     },
     cancelQ: function () { var q = document.getElementById('q'); if (q) { q.value = ''; q.blur(); } S.q = ''; var c = document.getElementById('clr'); if (c) c.classList.add('hidden'); renderList(); },
+    moreRows: function () { S.pages = (S.pages || 1) + 1; renderList(); },
     toggleSort: function () { S.sort = S.sort === 'new' ? 'az' : 'new'; renderList(); },
-    filter: function (t) { S.filter = t.dataset.f; renderList(); },
+    filter: function (t) { S.filter = t.dataset.f; S.pages = 1; renderList(); },
     menu: menuToggle,
     goBackup: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('backup'); },
     checkUpd: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); N.checkUpdates(true); },
@@ -1272,8 +1283,9 @@
     var t = ev.target.closest('[data-a]');
     if (t && A[t.dataset.a]) { if (TICKS[t.dataset.a] != null) tick(TICKS[t.dataset.a]); A[t.dataset.a](t, ev); }
   });
+  var QT = 0;
   document.addEventListener('input', function (ev) {
-    if (ev.target.id === 'q') { S.q = ev.target.value; document.getElementById('clr').classList.toggle('hidden', !S.q); renderList(); }
+    if (ev.target.id === 'q') { S.q = ev.target.value; S.pages = 1; document.getElementById('clr').classList.toggle('hidden', !S.q); clearTimeout(QT); if (S.entries.length > 2000) QT = setTimeout(renderList, 160); else renderList(); }
     if (ev.target.id === 'g_len') { G.len = parseInt(ev.target.value, 10); document.getElementById('g_len_v').textContent = ev.target.value; }
     if (ev.target.id === 'f_secret') showStrength();
     if (ev.target.id === 'pw1' && document.getElementById('pwMeter')) {
