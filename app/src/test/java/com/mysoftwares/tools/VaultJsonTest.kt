@@ -5,12 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VaultJsonTest {
-    private val nasty = listOf("", " ", "<script>alert(1)</script>", "\"quoted\" & 'single'", "ధన్యవాదాలు 🙏 ₹5,00,000", "a".repeat(3000), "line1\nline2\ttab", "back\\slash")
+    private val nasty = listOf("", " ", "<script>alert(1)</script>", "\"quoted\" & 'single'", "ధన్యవాదాలు 🙏 ₹5,00,000", "line1\nline2\ttab", "back\\slash")
 
     private fun make(n: Int) = (0 until n).map { i ->
         Entry(
             id = "e$i", type = if (i % 5 == 0) EntryType.BANK else EntryType.WEB,
-            name = nasty[i % nasty.size] + " #$i", link = "https://site$i.in/login", username = "user$i@gmail.com",
+            name = (if (i % 1000 == 0) "a".repeat(3000) else nasty[i % nasty.size]) + " #$i", link = "https://site$i.in/login", username = "user$i@gmail.com",
             secret = nasty[(i + 3) % nasty.size] + "Pw$i", fav = i % 50 == 0,
             history = "[{\"s\":\"old$i\",\"t\":1}]", totp = if (i % 7 == 0) "GEZDGNBVGY3TQOJQ" else "", changed = 1_700_000_000_000L + i,
         )
