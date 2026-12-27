@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (UI v31)
+- **Backup password minimum is 8 characters** (was 10 plus strength rule); the meter now only advises.
 - **One backup password:** saved encrypted on the phone and used for manual and automatic backups (no repeated prompts); change it on the Backup screen. Needs the next APK for the native part; the screen hides the card on older builds.
 - **Expanding-pill tab bar:** icons only, the selected tab opens into a pill with its name.
 - **Settings tab** in the bottom bar: Lock now, Settings, Security check, Backup & restore and Check for updates moved there from the ⋯ menu, which is removed.

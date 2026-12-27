@@ -11,7 +11,7 @@ exports.cases = [
     assert.ok((await p.evaluate(() => window.__st.calls)).includes('backupNow:0'), 'saved password is used (empty = saved)');
     await p.click('[data-a=changePw]'); await p.waitForTimeout(300);
     assert.ok(await p.$('#pw2'), 'change sheet asks twice');
-    await p.fill('#pw1', 'short'); await p.fill('#pw2', 'short'); await p.click('[data-a=pwOk]'); await p.waitForTimeout(200);
+    await p.fill('#pw1', 'short1'); await p.fill('#pw2', 'short1'); await p.click('[data-a=pwOk]'); await p.waitForTimeout(200);
     assert.ok(await p.$('#pw1'), 'weak password is refused');
     await p.fill('#pw1', 'Tools#Safe2027'); await p.fill('#pw2', 'Tools#Safe2027'); await p.click('[data-a=pwOk]'); await p.waitForTimeout(300);
     assert.ok((await p.evaluate(() => window.__st.calls)).includes('setBackupPassword:14'), 'new password sent to the app');
@@ -50,7 +50,7 @@ exports.cases = [
     assert.ok((await names(p)).includes('NewSite'));
     assert.ok((await p.evaluate(() => window.__st.entries.map(e => e.name))).includes('NewSite')); await p.close();
   } },
-  { name: 'new backup passwords must be strong, restore password is not checked', run: async (browser, h, assert) => {
+  { name: 'new backup passwords need 8+ characters, restore password is not checked', run: async (browser, h, assert) => {
     const { page: p } = await h.open(browser);
     const tryPw = async (pw, confirm) => {
       await p.evaluate(c => { document.querySelector('nav [data-t=settings]').click(); }, 0);
@@ -63,9 +63,9 @@ exports.cases = [
       await p.evaluate(() => { window.__st.calls.length = 0; try { while (window.Tools.back()) { } } catch (e) { } }); await p.waitForTimeout(100);
       return started;
     };
-    assert.strictEqual(await tryPw('abcdefghij', true), 0, 'ten lowercase letters are too easy to guess');
-    assert.strictEqual(await tryPw('Short1!', true), 0, 'under 10 characters');
-    assert.strictEqual(await tryPw('Tr1cky-Backup-Pass', true), 1, 'strong password is accepted');
+    assert.strictEqual(await tryPw('Short1!', true), 0, 'under 8 characters is refused');
+    assert.strictEqual(await tryPw('abcdefgh', true), 1, 'exactly 8 characters is accepted');
+    assert.strictEqual(await tryPw('Tr1cky-Backup-Pass', true), 1, 'longer password is accepted');
     assert.strictEqual(await tryPw('oldpass8', false), 1, 'restoring an old 8-character backup still works'); await p.close();
   } },
   { name: 'TOTP code matches RFC 6238 test vector', run: async (browser, h, assert) => {
