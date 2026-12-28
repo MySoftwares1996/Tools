@@ -300,7 +300,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
   background:radial-gradient(70% 38% at 10% -4%,color-mix(in srgb,var(--primary) 20%,transparent),transparent 70%),
              radial-gradient(60% 34% at 104% 14%,rgba(255,140,190,.16),transparent 70%),
              radial-gradient(70% 40% at 50% 112%,color-mix(in srgb,var(--primary) 12%,transparent),transparent 70%)}
-html{scroll-behavior:smooth;overscroll-behavior-y:none}
+html{overscroll-behavior-y:none}
 #app{padding:12px 16px 132px}
 
 /* glass material */
@@ -579,3 +579,43 @@ h1{letter-spacing:-.03em}
 .more-rows,.cancelq{color:var(--primary);background:transparent;font-weight:600}
 .more-rows:active,.cancelq:active{opacity:.5}
 @media (prefers-reduced-motion:reduce){.btn,.chip,.fab,.icon{transition:none}.btn:active,.chip:active,.fab:active,.icon:active{transform:none}}
+
+/* ======== v6 · smoother and softer ======== */
+:root{--ease:cubic-bezier(.22,1,.36,1);--spring:cubic-bezier(.3,1.25,.5,1);--r:16px;--shadow:0 1px 2px rgba(16,24,40,.04),0 6px 20px rgba(16,24,40,.05)}
+html[data-mode=dark]{--shadow:0 1px 2px rgba(0,0,0,.35),0 6px 20px rgba(0,0,0,.22)}
+@media (prefers-color-scheme:dark){html:not([data-mode]){--shadow:0 1px 2px rgba(0,0,0,.35),0 6px 20px rgba(0,0,0,.22)}}
+.card,#list.grp,#list.sep>.card,.stile,.card.hero{border-radius:16px!important}
+#list.grp>.card{border-radius:0!important;box-shadow:none!important}
+.in,.search{border-radius:12px!important}.avatar,.idtile,.datebadge,.tile,.sico,.setrow .tile{border-radius:11px!important}
+.sheet:not(.actionsheet){border-radius:26px 26px 0 0!important}
+/* no live blur behind moving things: it is the most expensive effect on a phone */
+.scrim,#toast{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+.scrim{background:rgba(10,12,24,.4);overscroll-behavior:contain}
+#toast{background:rgba(28,28,32,.96);border-radius:16px!important}
+/* sheets: open softly, and let the finger move them (no fill that pins them in place) */
+.sheet{animation:sheetup .46s var(--ease) backwards!important;overscroll-behavior:contain;will-change:transform}
+.scrim.leaving{pointer-events:none;z-index:39;animation:none}
+/* screens: forward from the right, back from the left */
+.screen{animation:none}
+.screen.push>:not(.nav):not(.fab){animation:push .42s var(--ease) backwards!important}
+.screen.pop>:not(.nav):not(.fab){animation:pop-in .42s var(--ease) backwards!important}
+.screen.same>*{animation:none!important}
+@keyframes push{from{opacity:0;transform:translateX(34px)}to{opacity:1;transform:none}}
+@keyframes pop-in{from{opacity:0;transform:translateX(-26px)}to{opacity:1;transform:none}}
+/* tabs: the page eases in under a steady bar */
+.screen.tabswitch .top h1,.screen.tabswitch #count{animation:soft .3s ease-out backwards}
+.screen.tabswitch #list,.screen.tabswitch .chips{animation:rise .34s var(--ease) backwards}
+.screen.tabswitch .stagger .card,.screen.tabswitch #list.stagger>*,.screen.pop .stagger .card{animation:none}
+@keyframes soft{from{opacity:0}to{opacity:1}}
+.nav.still button,.nav.still button em{transition:none!important}
+/* press: down at once, back up softly */
+.btn:active,.chip:active,.fab:active,.icon:active,.circle:active,.stile:active,.nav button:active{transition-duration:.09s}
+.nav button:active span{transform:scale(.88)}.nav button span{transition:transform .35s var(--spring)}
+/* card backgrounds and opening a login */
+.setrow:active,#list.sep>.card[data-a]:active{background:var(--field)}
+.entry .more>div{opacity:0;transition:opacity .3s ease-out}.entry.open .more>div{opacity:1}
+.more{transition:grid-template-rows .42s var(--ease)}
+/* photos and scan pages fade in when they arrive */
+.slot img[src],.vw-body img[src]{animation:soft .35s ease-out backwards}
+html{overflow-x:clip}
+.screen>h1{margin-bottom:14px}.screen>h1+p.muted{margin-top:-6px!important}

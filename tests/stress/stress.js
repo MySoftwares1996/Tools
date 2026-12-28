@@ -24,7 +24,9 @@ for (let i = 0; i < 20000; i++) dates.push({ id: 'd' + i, kind: rnd() < .6 ? 'bi
 dates.push({ id: 'bad1', kind: 'birthday', title: 'Feb 31', month: 2, day: 31 }, { id: 'bad2', kind: 'birthday', title: 'No month', day: 5 });
 for (let i = 0; i < 20000; i++) cards.push({ id: 'c' + i, kind: pick(['aadhaar', 'pan', 'licence', 'passport', 'other']), title: pick(FIRST) + ' ' + pick(LAST) + ' ' + i, number: String(Math.floor(rnd() * 1e12)), note: '', expiry: i % 7 === 0 ? 'garbage' : (2024 + Math.floor(rnd() * 8)) + '-0' + (1 + Math.floor(rnd() * 9)) + '-15' });
 
-const settle = (p, act, arg) => p.evaluate(([src, arg]) => new Promise(res => {
+// waits first, so rows still being added in the background after the last action are not mistaken for this one
+const settle = async (p, act, arg) => { await p.waitForTimeout(1200); return measure(p, act, arg); };
+const measure = (p, act, arg) => p.evaluate(([src, arg]) => new Promise(res => {
   const L = document.getElementById('list'), t = performance.now(); let done = false;
   const fin = () => { if (done) return; done = true; mo.disconnect(); void document.body.offsetHeight; res(Math.round(performance.now() - t)); };
   const mo = new MutationObserver(() => requestAnimationFrame(() => requestAnimationFrame(fin))); mo.observe(document.body, { childList: true, subtree: true });
@@ -38,7 +40,7 @@ const ms = (p, fn, arg) => p.evaluate(([src, arg]) => { const t = performance.no
   const { page: p, errors } = await open(b, { fixture: { entries, notes, dates, cards } });
   const load = Date.now() - t0; rec('open app with ' + N + ' logins (incl. page load)', load, 8000);
   const dom = () => p.evaluate(() => document.querySelectorAll('#list .card').length);
-  rec('DOM cards after first render', await dom(), 2000);
+  await p.waitForTimeout(1500); rec('DOM cards once the list has filled in', await dom(), 2000);
   const type = q => settle(p, "const el = document.getElementById('q'); el.value = arg; el.dispatchEvent(new Event('input', { bubbles: true }));", q);
   for (const q of ['a', 'amazon', 'amazon 12', 'zzzzzz', 'ధన్య']) rec('search "' + q + '"', await type(q), 1000);
   await type('');
@@ -58,7 +60,7 @@ const ms = (p, fn, arg) => p.evaluate(([src, arg]) => { const t = performance.no
   const ok1 = shown.startsWith(wantTotal), ok2 = JSON.stringify(chips.slice(0, 4)) === JSON.stringify(exp.filter(x => x)).replace(/^\[|\]$/g, '') || JSON.stringify(chips.slice(0, 4)) === JSON.stringify(exp);
   if (!ok1) fail.push('total mismatch: ' + shown); if (!ok2) fail.push('chip counts ' + chips + ' vs ' + exp);
   // search correctness against an independent filter
-  await type('amazon 12'); await p.waitForTimeout(400); const got = await p.evaluate(() => +(document.querySelector('#list .card.entry') ? document.querySelectorAll('#list .card.entry').length : 0));
+  await type('amazon 12'); await p.waitForTimeout(1500); const got = await p.evaluate(() => +(document.querySelector('#list .card.entry') ? document.querySelectorAll('#list .card.entry').length : 0));
   const want = entries.filter(e => (e.name.toLowerCase().indexOf('amazon 12') >= 0 || (e.username || '').toLowerCase().indexOf('amazon 12') >= 0)).length;
   console.log('search "amazon 12": page shows ' + got + ' cards, independent filter finds ' + want);
   if (want <= 200 && got !== want) fail.push('search result count differs: ' + got + ' vs ' + want);

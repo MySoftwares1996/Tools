@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (UI v31)
+- **Smoother and softer (UI v36):** sheets slide away instead of vanishing and follow the finger when pulled down (the unsaved-changes warning is kept); screens slide forward and back; the tab pill really grows from the old tab; rows glide after delete, star, sort, filter and search; softer corners and shadows; no live blur behind sheets.
+- Fixed: changing a setting rebuilt the screen and jumped to the top; opening a screen while scrolled down visibly glided; the sheet handle did not follow the finger.
+- Faster vault: first rows are drawn at once and the rest follow; the security check is computed once per change. `tests/perf/motion.js` measures it.
 - **iOS button model:** filled, tinted, gray and plain capsule buttons with a spring press; capsule chips, segmented controls, round icon buttons and a capsule Add button.
 - **Backup password minimum is 8 characters** (was 10 plus strength rule); the meter now only advises.
 - **One backup password:** saved encrypted on the phone and used for manual and automatic backups (no repeated prompts); change it on the Backup screen. Needs the next APK for the native part; the screen hides the card on older builds.

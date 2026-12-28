@@ -459,7 +459,8 @@
       '<p class="sub" style="white-space:normal;margin:8px 0 0">Passwords in a shared message are plain text. Only include them if you trust where it goes.</p></div>' +
       '<div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-a="emSelAll">Select all</button><button class="btn" data-a="emShare">⤴ Share</button></div>';
   }
-  function audit() {
+  function audit() { return AUD || (AUD = auditNow()); }   // kept until the logins change (loadEntries) or the app locks
+  function auditNow() {
     var groups = {}, weak = [], flagged = {};
     S.entries.forEach(function (e) {
       (groups[e.secret] = groups[e.secret] || []).push(e);
@@ -547,22 +548,24 @@
   function find(id) { return S.entries.filter(function (e) { return e.id === id; })[0]; }
 
   /* ---------- screens ---------- */
-  var PILL_FROM = null;
+  var CALM = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
+  var LAST_TAB = '';
   function placePill() {
     var nav = document.querySelector('.nav'); if (!nav) return;
-    var on = nav.querySelector('button.on'), pill = nav.querySelector('.navpill'); if (!on || !pill) return;
-    function set(x, w) { pill.style.width = w + 'px'; pill.style.transform = 'translateX(' + x + 'px)'; }
-    if (PILL_FROM) { pill.style.transition = 'none'; set(PILL_FROM.x, PILL_FROM.w); void pill.offsetWidth; pill.style.transition = ''; }
-    set(on.offsetLeft, on.offsetWidth); PILL_FROM = null;
+    var on = nav.querySelector('button.on'), was = LAST_TAB && LAST_TAB !== S.tab ? nav.querySelector('[data-t=' + LAST_TAB + ']') : null;
+    LAST_TAB = S.tab; if (!on || !was || CALM) return;
+    nav.classList.add('still'); on.classList.remove('on'); was.classList.add('on'); void nav.offsetWidth;
+    nav.classList.remove('still'); was.classList.remove('on'); on.classList.add('on');
   }
   function go(screen) {
     var sameTabs = S.screen === 'vault' && screen === 'vault' && !!document.querySelector('#app .nav');
-    S.screen = screen; closeOverlay();
+    var was = S.screen, same = was === screen && screen !== 'vault', keepY = same ? window.scrollY : 0;
+    S.screen = screen; dropOverlay();
     var mb = document.getElementById('menuBox'); if (mb) mb.remove();
     var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML, settings: settingsHTML, trash: trashHTML, log: logHTML, emergency: emergencyHTML }[screen]();
-    root.innerHTML = '<div class="screen' + (sameTabs ? ' tabswitch' : '') + '">' + html + '</div>';
-    window.scrollTo(0, 0); a11y(root); tiles(root); miniBar();
-    if (screen === 'vault') placePill();
+    root.innerHTML = '<div class="screen' + (sameTabs ? ' tabswitch' : same ? ' same' : was === 'vault' && screen !== 'lock' ? ' push' : screen === 'vault' && was && was !== 'lock' && was !== 'welcome' ? ' pop' : '') + '">' + html + '</div>';
+    a11y(root); tiles(root); window.scrollTo(0, keepY); miniBar();
+    if (screen === 'vault') { if (!sameTabs) LAST_TAB = S.tab; placePill(); }
     if (screen === 'vault') {
       var le = document.getElementById('list'); le.classList.add('stagger'); setTimeout(function () { le.classList.remove('stagger'); }, 700);
       renderList(); updateBadge();
@@ -623,7 +626,27 @@
   }
 
   /* ---------- vault list ---------- */
+  function rowsOnScreen(L) {
+    var out = {}, h = window.innerHeight, c = L.children;
+    for (var i = 0; i < c.length; i++) {
+      var id = c[i].dataset.id; if (!id || out[id]) continue;
+      var r = c[i].getBoundingClientRect(); if (r.top > h) break;
+      if (r.bottom > 0) out[id] = { el: c[i], y: r.top };
+    }
+    return out;
+  }
   function renderList() {
+    var L0 = document.getElementById('list'), before = !CALM && L0.firstChild && L0.animate ? rowsOnScreen(L0) : null;
+    drawList();
+    if (!before) return;
+    var after = rowsOnScreen(L0), ease = 'cubic-bezier(.22,1,.36,1)';
+    Object.keys(after).forEach(function (id) {
+      var a = after[id], b = before[id];
+      if (!b) a.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: ease });
+      else if (Math.abs(b.y - a.y) > 1) a.el.animate([{ transform: 'translateY(' + (b.y - a.y) + 'px)' }, { transform: 'none' }], { duration: 380, easing: ease });
+    });
+  }
+  function drawList() {
     ({ vault: renderVault, notes: renderNotes, dates: renderDates, ids: renderIds, scan: renderScan, settings: renderHub })[S.tab]();
     if (S.q && S.tab !== 'scan' && S.tab !== 'settings') addAlso();
     var L = document.getElementById('list'), none = !!L.querySelector(':scope>.empty');
@@ -643,16 +666,23 @@
     if (chips) document.getElementById('list').insertAdjacentHTML('beforeend', '<div class="also" style="grid-column:1/-1"><div class="gh">Also found in</div><div class="chips wrap">' + chips + '</div></div>');
   }
   //   // security count is only recomputed when not searching (it cannot change while typing)
+  var FIRST_ROWS = 24, REST = 0;
+  function addRows(rows, more) {
+    var L = document.getElementById('list'); if (!L || S.screen !== 'vault' || S.tab !== 'vault') return;
+    var part = document.createElement('div'); part.innerHTML = rows.slice(0, 8).map(cardHTML).join('') + (rows.length > 8 ? '' : more); a11y(part);
+    while (part.firstChild) L.appendChild(part.firstChild);
+    if (rows.length > 8) REST = setTimeout(addRows, 32, rows.slice(8), more);
+  }
   function renderVault() {
     var q = S.q.toLowerCase();
     var shown = S.entries.filter(function (e) {
       return (S.filter === 'all' || (S.filter === 'FAV' ? e.fav : e.type === S.filter)) &&
         (!q || e.name.toLowerCase().indexOf(q) >= 0 || (e.username || '').toLowerCase().indexOf(q) >= 0);
-    }).sort(function (a, b) {
-      var byName = a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+    }).map(function (e) { return { e: e, n: e.name.toLowerCase() }; }).sort(function (x, y) {
+      var a = x.e, b = y.e, byName = x.n < y.n ? -1 : x.n > y.n ? 1 : 0;
       return (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (S.sort === 'new' ? ((b.changed || 0) - (a.changed || 0)) || byName : byName);
-    });
-    var bad = (S.q && AUD !== null) ? AUD : (AUD = audit().bad);
+    }).map(function (x) { return x.e; });
+    var bad = audit().bad;
     document.getElementById('count').innerHTML = S.entries.length + ' saved' + (bad ? ' · <a class="fixpill" data-a="goSecurity">⚠ ' + bad + ' to fix</a>' : '');
     var cnt = { all: S.entries.length, FAV: S.entries.filter(function (e) { return e.fav; }).length,
       WEB: S.entries.filter(function (e) { return e.type === 'WEB'; }).length, BANK: S.entries.filter(function (e) { return e.type === 'BANK'; }).length };
@@ -660,8 +690,10 @@
       return '<button class="chip' + (S.filter === c[0] ? ' on' : '') + '" data-a="filter" data-f="' + c[0] + '">' + c[1] + (cnt[c[0]] ? ' <small>' + cnt[c[0]] + '</small>' : '') + '</button>';
     }).join('') + '<button class="chip sortchip" data-a="toggleSort">↕ ' + (S.sort === 'new' ? 'Newest' : 'A–Z') + '</button>';
     var CAP = 150 * (S.pages || 1);
-    document.getElementById('list').innerHTML = shown.length ? shown.slice(0, CAP).map(cardHTML).join('') +
-      (shown.length > CAP ? '<button class="more-rows" data-a="moreRows">Show more (' + (shown.length - CAP) + ' left)</button>' : '') :
+    var more = shown.length > CAP ? '<button class="more-rows" data-a="moreRows">Show more (' + (shown.length - CAP) + ' left)</button>' : '';
+    var first = Math.max(FIRST_ROWS, CAP - 150);   // draw one screenful now, the rest in small batches once the motion has finished
+    clearTimeout(REST); if (shown.length > first) REST = setTimeout(addRows, 420, shown.slice(first, CAP), more);
+    document.getElementById('list').innerHTML = shown.length ? shown.slice(0, first).map(cardHTML).join('') + (shown.length > first ? '' : more) :
       ((S.q || S.filter !== 'all') && S.entries.length ? empty('🔍', 'No matches', 'Try a different word or filter') : empty('🔐', 'Nothing here yet', 'Tap Add to save a login or PIN'));
   }
   function empty(emoji, t1, t2) {
@@ -804,8 +836,27 @@
   }
 
   /* ---------- sheets ---------- */
+  function dropOverlay() {   // at once, with nothing left on screen (used when changing screens and when locking)
+    [].forEach.call(document.querySelectorAll('.leaving'), function (g) { g.remove(); });
+    if (draft) { draft.added.forEach(function (id) { N.deleteImage(id); }); draft = null; }
+    overlay.innerHTML = '';
+  }
+  function slideAway(real) {   // animates a lifeless copy, so the real buttons and fields stay untouched for whoever is still using them
+    var rs = real.querySelector('.sheet'); if (!rs || !rs.animate || CALM) return;
+    var from = getComputedStyle(rs).transform; if (from === 'none') from = 'translateY(0)';
+    var scrim = real.cloneNode(true), sh = scrim.querySelector('.sheet'), typed = real.querySelectorAll('input,textarea,select');
+    [].forEach.call(scrim.querySelectorAll('input,textarea,select'), function (el, k) { el.value = typed[k].value; el.disabled = true; });
+    [].forEach.call(scrim.querySelectorAll('[id],[data-a]'), function (el) { el.removeAttribute('id'); el.removeAttribute('data-a'); });
+    scrim.removeAttribute('data-a'); scrim.setAttribute('aria-hidden', 'true'); scrim.classList.add('leaving');
+    document.body.appendChild(scrim); sh.scrollTop = rs.scrollTop;
+    sh.style.animation = 'none'; sh.style.transform = '';
+    sh.animate([{ transform: from }, { transform: 'translateY(100%)' }], { duration: 260, easing: 'cubic-bezier(.4,0,.7,.6)', fill: 'forwards' });
+    scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(function () { scrim.remove(); }, 270);
+  }
   function closeOverlay() {
     if (draft) { draft.added.forEach(function (id) { N.deleteImage(id); }); draft = null; }   // cancelled: drop new photos
+    if (overlay.firstChild) slideAway(overlay.firstChild);
     overlay.innerHTML = '';
   }
   function formState() { return [].map.call(overlay.querySelectorAll('input.in, textarea.in, select.in'), function (el) { return el.value; }).join('\u0001'); }
@@ -820,19 +871,27 @@
     overlay.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet"><div class="grab"></div>' + html + '</div></div>';
     a11y(overlay); overlay.dataset.snap = formState(); overlay.dataset.warned = '';
   }
-  /* drag the handle down to close a sheet */
+  /* pull a sheet down to close it: from the handle, or from anywhere when it is scrolled to the top */
   var drag = null;
   document.addEventListener('touchstart', function (e) {
-    var g = e.target.closest && e.target.closest('.grab'); if (!g) return;
-    drag = { y: e.touches[0].clientY, el: g.parentNode, dy: 0 }; drag.el.style.transition = 'none';
+    var sh = e.target.closest && e.target.closest('.sheet'); if (!sh || !overlay.contains(sh) || e.touches.length > 1) return;
+    var handle = e.target.closest('.grab');
+    if (!handle && (sh.scrollTop > 0 || e.target.closest('input,textarea,select,.chips'))) return;
+    drag = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), el: sh, dy: 0, live: !!handle };
   }, { passive: true });
   document.addEventListener('touchmove', function (e) {
-    if (!drag) return; drag.dy = Math.max(0, e.touches[0].clientY - drag.y); drag.el.style.transform = 'translateY(' + drag.dy + 'px)';
+    if (!drag) return;
+    var dy = e.touches[0].clientY - drag.y, dx = Math.abs(e.touches[0].clientX - drag.x);
+    if (!drag.live) { if (dy < -4 || dx > 10) { drag = null; return; } if (dy < 8) return; drag.live = true; drag.y += 8; dy -= 8; }
+    drag.dy = Math.max(0, dy); drag.el.style.transition = 'none'; drag.el.style.transform = 'translateY(' + drag.dy + 'px)';
   }, { passive: true });
-  document.addEventListener('touchend', function () {
-    if (!drag) return; var d = drag; drag = null;
-    if (d.dy > 110) closeOverlay(); else { d.el.style.transition = 'transform .25s'; d.el.style.transform = ''; }
-  });
+  function dragEnd(e) {
+    if (!drag) return; var d = drag; drag = null; if (!d.dy) return;
+    var fast = d.dy > 40 && d.dy / Math.max(1, Date.now() - d.t) > .6;
+    if (e.type === 'touchend' && (d.dy > 110 || fast)) attemptClose();   // keeps the unsaved-changes warning
+    if (overlay.contains(d.el)) { d.el.style.transition = 'transform .45s var(--ease)'; d.el.style.transform = ''; }
+  }
+  document.addEventListener('touchend', dragEnd); document.addEventListener('touchcancel', dragEnd);
   document.addEventListener('focusin', function (e) {
     if (e.target.matches && e.target.matches('input,textarea,select')) setTimeout(function () { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
   });
@@ -986,7 +1045,7 @@
     },
     edit: function (t) { entrySheet(find(t.dataset.id)); },
     add: function () { if (S.tab === 'ids') cardSheet(null); else if (S.tab === 'notes') noteSheet(null); else if (S.tab === 'dates') { dateSheet(null); N.requestNotifications(); } else entrySheet(null); },
-    tab: function (t) { var cur = document.querySelector('.nav button.on'); PILL_FROM = cur ? { x: cur.offsetLeft, w: cur.offsetWidth } : null; S.tab = t.dataset.t; S.q = ''; S.pages = 1; go('vault'); if (S.tab === 'dates' && !N.notificationsOn()) N.requestNotifications(); },
+    tab: function (t) { S.tab = t.dataset.t; S.q = ''; S.pages = 1; go('vault'); if (S.tab === 'dates' && !N.notificationsOn()) N.requestNotifications(); },
     editNote: function (t) { noteSheet(S.notes.filter(function (n) { return n.id === t.dataset.id; })[0]); },
     saveNote: function (t) {
       var title = val('n_title').trim(), body = val('n_body');
@@ -1058,7 +1117,10 @@
     },
     goSettings: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('settings'); },
     setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); var sv = parseInt(t.dataset.v, 10), sk = { auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent', secure: 'secure', widget_names: 'widgetNames', text_zoom: 'textZoom', remind_hour: 'remindHour', haptics: 'haptics' }[t.dataset.k];
-      S.info[sk] = (sk === 'secure' || sk === 'widgetNames' || sk === 'haptics') ? sv === 1 : sv; applyTheme(); go('settings'); },
+      S.info[sk] = (sk === 'secure' || sk === 'widgetNames' || sk === 'haptics') ? sv === 1 : sv; applyTheme();
+      if (t.classList.contains('switch')) { t.classList.toggle('on', sv === 1); t.setAttribute('aria-checked', sv === 1 ? 'true' : 'false'); t.dataset.v = sv === 1 ? 0 : 1; }
+      else [].forEach.call(t.parentNode.querySelectorAll('[data-k=' + t.dataset.k + ']'), function (b) { b.classList.toggle('on', b === t); });
+    },
     lockNow: function () { N.lockNow(); },
     importPick: function () { N.pickImportFile(); },
     importGo: function () {
@@ -1311,7 +1373,7 @@
         go(!d.onboarded && S.entries.length === 0 && !d.broken ? 'welcome' : 'vault');
         if (d.broken) setTimeout(function () { banner('Saved data could not be read. Restore from a backup; nothing was overwritten.', 'Restore', 'restorePick'); }, 50);
         break;
-      case 'locked': try { if (E && E.cancel) E.cancel(); } catch (x) {} closeEditor(); closeViewer(); draft = null; S.entries = []; S.cards = []; S.notes = []; S.dates = []; S.qr = null; refreshInfo(); S.checked = false; go('lock'); break;
+      case 'locked': try { if (E && E.cancel) E.cancel(); } catch (x) {} closeEditor(); closeViewer(); draft = null; clearTimeout(REST); S.entries = []; AUD = null; S.cards = []; S.notes = []; S.dates = []; S.qr = null; refreshInfo(); S.checked = false; go('lock'); break;
       case 'folder': S.info.folderName = d.name; if (S.screen === 'backup') go('backup'); break;
       case 'backup': S.info.lastBackup = d.lastBackup || S.info.lastBackup; toast(d.message); if (S.screen === 'backup') go('backup'); break;
       case 'backuppw': toast(d.message); refreshInfo(); if (S.screen === 'backup') go('backup'); break;
