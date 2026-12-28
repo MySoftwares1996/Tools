@@ -21,6 +21,7 @@
     qr: '<path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M8 11h8M8 14h5"/>',
     star: '<path d="M12 3.6l2.5 5.2 5.6.8-4.1 4 1 5.6-5-2.7-5 2.7 1-5.6-4.1-4 5.6-.8z"/>', starfill: '<path d="M12 3.6l2.5 5.2 5.6.8-4.1 4 1 5.6-5-2.7-5 2.7 1-5.6-4.1-4 5.6-.8z"/>',
     pencil: '<path d="M4 20l1-4L16.5 4.5a2 2 0 012.8 0l.2.2a2 2 0 010 2.8L8 19z"/><path d="M14.5 6.5l3 3"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="3"/><path d="M15.5 8.5V7a3 3 0 00-3-3H7a3 3 0 00-3 3v5.5a3 3 0 003 3h1.5"/>',
     eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
     upright: '<path d="M7 17L17 7M9 7h8v8"/>', chevron: '<path d="M9 5l7 7-7 7"/>',
@@ -545,6 +546,11 @@
       '<div class="asgroup"><button data-a="close"><b>Cancel</b></button></div>');
     overlay.querySelector('.sheet').classList.add('actionsheet');
   }
+  function ticked(b) {   // the tapped copy icon turns into a tick for a moment
+    if (!b.classList.contains('icon') || b.classList.contains('done')) return;
+    b.classList.add('done'); b.innerHTML = svg('check', 20);
+    setTimeout(function () { b.classList.remove('done'); b.innerHTML = svg('copy', 20); }, 1300);
+  }
   function find(id) { return S.entries.filter(function (e) { return e.id === id; })[0]; }
 
   /* ---------- screens ---------- */
@@ -830,9 +836,9 @@
       '<div class="sub">' + (web ? esc(e.username || 'Website') : 'Login PIN') + '</div></div>' +
       '<button class="icon star' + (e.fav ? ' on' : '') + '" data-a="fav"' + id + ' aria-label="Favourite">' + svg(e.fav ? 'starfill' : 'star', 22) + '</button>' +
       (web && e.link ? '<button class="icon open" data-a="open"' + id + ' title="Open and fill" aria-label="Open and fill">' + svg('upright', 20) + '</button>' : '') +
-      '<button class="icon" data-a="edit"' + id + '>' + svg('pencil', 20) + '</button></div>' +
+      '<button class="icon quick" data-a="copySecret"' + id + ' aria-label="Copy ' + (web ? 'password' : 'PIN') + '">' + svg('copy', 20) + '</button></div>' +
       '<div class="swa" aria-hidden="true"><button tabindex="-1" class="sw-fav" data-a="fav"' + id + '>' + (e.fav ? 'Unstar' : 'Star') + '</button><button tabindex="-1" class="sw-del" data-a="del"' + id + '>Delete</button></div>' +
-      '<div class="more"><div><div class="fields">' + f + '</div></div></div></div>';
+      '<div class="more"><div><div class="fields">' + f + '<button class="btn ghost editrow" data-a="edit"' + id + '>' + svg('pencil', 17) + ' Edit</button></div></div></div></div>';
   }
 
   /* ---------- sheets ---------- */
@@ -1241,8 +1247,8 @@
       if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Sure?'; return; }
       N.deleteScan(t.dataset.n); renderList();
     },
-    copyUser: function (t) { var e = find(t.dataset.id); if (e) N.copy('Username', e.username || '', false); },
-    copySecret: function (t) { var e = find(t.dataset.id); if (e) N.copy(e.type === 'WEB' ? 'Password' : 'PIN', e.secret, true); },
+    copyUser: function (t) { var e = find(t.dataset.id); if (!e) return; N.copy('Username', e.username || '', false); ticked(t); },
+    copySecret: function (t) { var e = find(t.dataset.id); if (!e) return; N.copy(e.type === 'WEB' ? 'Password' : 'PIN', e.secret, true); ticked(t); },
     open: function (t) { var e = find(t.dataset.id); if (!e) return; if (N.openLogin) N.openLogin(e.id); else N.openUrl(e.link); },
     reveal: function (t) {
       var e = find(t.dataset.id), val = t.closest('.field').querySelector('.val');

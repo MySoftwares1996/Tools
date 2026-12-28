@@ -1,6 +1,23 @@
 exports.name = 'vault';
 const names = p => p.$$eval('.card.entry .name', n => n.map(x => x.textContent));
 exports.cases = [
+  { name: 'each row copies its own password with one tap, shows a tick, and Edit is inside the opened row', run: async (browser, h, assert) => {
+    const { page: p, errors } = await h.open(browser); await p.waitForTimeout(500);
+    await p.evaluate(() => { window.__st.calls.length = 0; });
+    const rows = await p.$$eval('.entry', n => n.map(x => [x.dataset.id, x.querySelector('.head [data-a=copySecret]').getAttribute('aria-label')]));
+    const lens = await p.evaluate(() => Object.fromEntries(window.__st.entries.map(e => [e.id, [e.secret.length, e.type]])));
+    for (const [id, label] of rows) {
+      const b = `.entry[data-id="${id}"] .head [data-a=copySecret]`;
+      await p.evaluate(() => { window.__st.calls.length = 0; }); await p.click(b);
+      assert.ok((await p.evaluate(() => window.__st.calls)).includes('copy:' + lens[id][0] + ':true'), 'copies as sensitive');
+      assert.strictEqual(label, lens[id][1] === 'WEB' ? 'Copy password' : 'Copy PIN');
+      assert.ok(await p.$(b + '.done'), 'tick shown'); assert.ok(!(await p.$('.entry.open')), 'row stays closed');
+    }
+    await p.waitForTimeout(1500); assert.ok(!(await p.$('.icon.done')), 'tick goes away');
+    assert.ok(!(await p.$('.head [data-a=edit]')));
+    await p.click('.entry .head .name'); await p.waitForTimeout(600); await p.click('.entry.open [data-a=edit]'); await p.waitForTimeout(500);
+    assert.strictEqual(await p.inputValue('#f_name'), 'GitHub'); assert.deepStrictEqual(errors, []); await p.close();
+  } },
   { name: 'one saved backup password: no prompt for backup-now or auto-backup, and it can be changed', run: async (browser, h, assert) => {
     const { page: p, errors } = await h.open(browser);
     await p.evaluate(() => { window.__st.settings.backupPw = true; window.onNative('backuppw', JSON.stringify({ ok: true, message: 'x' })); });

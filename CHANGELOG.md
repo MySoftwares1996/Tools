@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (UI v31)
+- **One-tap copy (UI v37):** every vault row has a copy button for its password or PIN, with a short tick; Edit moved inside the opened row.
 - **Smoother and softer (UI v36):** sheets slide away instead of vanishing and follow the finger when pulled down (the unsaved-changes warning is kept); screens slide forward and back; the tab pill really grows from the old tab; rows glide after delete, star, sort, filter and search; softer corners and shadows; no live blur behind sheets.
 - Fixed: changing a setting rebuilt the screen and jumped to the top; opening a screen while scrolled down visibly glided; the sheet handle did not follow the finger.
 - Faster vault: first rows are drawn at once and the rest follow; the security check is computed once per change. `tests/perf/motion.js` measures it.
