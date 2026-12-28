@@ -44,7 +44,7 @@ exports.cases = [
       { id: '2', type: 'WEB', name: 'Alpha', username: 'b', secret: 'Aa#9kQ!mP2xL7w', history: [], changed: 500 },
       { id: '3', type: 'BANK', name: 'HDFC', secret: '839201', history: [] }] } });
     assert.deepStrictEqual(await names(p), ['Alpha', 'HDFC', 'Zeta']);
-    await p.click('[data-a=toggleSort]');
+    assert.ok(!(await p.isVisible('#chips')), 'filters are tucked away'); await p.click('.tunebtn'); await p.waitForTimeout(500); await p.click('[data-a=toggleSort]');
     assert.deepStrictEqual(await names(p), ['Alpha', 'Zeta', 'HDFC']);
     assert.ok((await p.$$eval('#chips .chip', n => n.map(x => x.textContent))).some(t => /Websites\s*2/.test(t)));
     await p.fill('#q', 'zzzz'); assert.strictEqual(await p.textContent('.empty p'), 'No matches');

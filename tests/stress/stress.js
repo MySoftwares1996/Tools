@@ -53,11 +53,11 @@ const ms = (p, fn, arg) => p.evaluate(([src, arg]) => { const t = performance.no
   rec('search IDs "reddy"', await type('reddy'), 1000); await type('');
   await p.evaluate(() => document.querySelector('nav [data-t=vault]').click()); await p.waitForTimeout(300);
   // independent totals
-  const shown = await p.evaluate(() => document.getElementById('count').textContent);
-  const wantTotal = N + ' saved';
+  const shown = await p.evaluate(() => document.querySelector('#chips [data-f=all] small').textContent);   // the header shows a greeting; the total is on the All filter
+  const wantTotal = String(N);
   const chips = await p.evaluate(() => [...document.querySelectorAll('#chips .chip small')].map(x => +x.textContent));
   const exp = [N, entries.filter(e => e.fav).length, entries.filter(e => e.type === 'WEB').length, entries.filter(e => e.type === 'BANK').length];
-  const ok1 = shown.startsWith(wantTotal), ok2 = JSON.stringify(chips.slice(0, 4)) === JSON.stringify(exp.filter(x => x)).replace(/^\[|\]$/g, '') || JSON.stringify(chips.slice(0, 4)) === JSON.stringify(exp);
+  const ok1 = shown === wantTotal, ok2 = JSON.stringify(chips.slice(0, 4)) === JSON.stringify(exp.filter(x => x)).replace(/^\[|\]$/g, '') || JSON.stringify(chips.slice(0, 4)) === JSON.stringify(exp);
   if (!ok1) fail.push('total mismatch: ' + shown); if (!ok2) fail.push('chip counts ' + chips + ' vs ' + exp);
   // search correctness against an independent filter
   await type('amazon 12'); await p.waitForTimeout(1500); const got = await p.evaluate(() => +(document.querySelector('#list .card.entry') ? document.querySelectorAll('#list .card.entry').length : 0));

@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased (UI v31)
+- **Calm and simple (UI v38):** warmer colours, rounder cards, more room, a floating tab bar and a round + button that steps aside while scrolling.
+  - Vault: starred logins on top for quick copying; one button per row; Star, Edit and Open inside the opened row (which stays open after starring); filters and sorting behind a button next to Search.
+  - Add login: three fields with a strong password suggested; the rest under More options. A bank PIN is never suggested unless asked for.
+  - Notes in two coloured columns; Dates with a countdown ring and no repeated entry; IDs as wallet cards with the one to renew first; one big Scan button, with Rename, Share and Delete in a menu (Delete now always asks).
+  - Settings on one page showing the current choice; Back returns to the same place on it.
+  - Vibration: a confirming buzz after saving or copying, a firmer one when something is missing or deleted. A soft fade after unlocking.
+- Fixed: the red number no longer covers the word Dates; dates and ID rows no longer slide sideways to an empty space.
 - **One-tap copy (UI v37):** every vault row has a copy button for its password or PIN, with a short tick; Edit moved inside the opened row.
 - **Smoother and softer (UI v36):** sheets slide away instead of vanishing and follow the finger when pulled down (the unsaved-changes warning is kept); screens slide forward and back; the tab pill really grows from the old tab; rows glide after delete, star, sort, filter and search; softer corners and shadows; no live blur behind sheets.
 - Fixed: changing a setting rebuilt the screen and jumped to the top; opening a screen while scrolled down visibly glided; the sheet handle did not follow the finger.

@@ -21,6 +21,8 @@
     qr: '<path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M8 11h8M8 14h5"/>',
     star: '<path d="M12 3.6l2.5 5.2 5.6.8-4.1 4 1 5.6-5-2.7-5 2.7 1-5.6-4.1-4 5.6-.8z"/>', starfill: '<path d="M12 3.6l2.5 5.2 5.6.8-4.1 4 1 5.6-5-2.7-5 2.7 1-5.6-4.1-4 5.6-.8z"/>',
     pencil: '<path d="M4 20l1-4L16.5 4.5a2 2 0 012.8 0l.2.2a2 2 0 010 2.8L8 19z"/><path d="M14.5 6.5l3 3"/>',
+    more: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>',
+    tune: '<path d="M4 8h9M18 8h2M4 16h2M11 16h9"/><circle cx="15.5" cy="8" r="2.4"/><circle cx="8.5" cy="16" r="2.4"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="3"/><path d="M15.5 8.5V7a3 3 0 00-3-3H7a3 3 0 00-3 3v5.5a3 3 0 003 3h1.5"/>',
     eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
@@ -30,7 +32,8 @@
   function svg(k, size) { return '<svg class="ic" width="' + (size || 24) + '" height="' + (size || 24) + '" viewBox="0 0 24 24" fill="' + (/fill$/.test(k) ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[k] + '</svg>'; }
   /* gentle haptic tick (needs the newer app; silently ignored otherwise) */
   function tick(kind) { try { if (S.info.haptics !== false && S.info.haptics !== 0 && N.haptic) N.haptic(kind || 0); } catch (e) { } }
-  var TICKS = { tab: 0, filter: 0, toggleSort: 0, fav: 0, copyUser: 0, copySecret: 0, copyNum: 0, reveal: 0, setS: 0, gopt: 0, save: 1, saveNote: 1, del: 2, delScan: 2 };
+  var TICKS = { tab: 0, filter: 0, toggleSort: 0, fav: 0, copyUser: 1, copySecret: 1, copyNum: 1, copyTotp: 1, tune: 0, pick: 0, moreOpt: 0, gen: 0, pinNote: 0, reveal: 0, setS: 0, gopt: 0, del: 2, delNote: 2, delDate: 2 };
+  function oops(msg) { tick(2); toast(msg); }   // something is missing: a firmer buzz than a normal tap
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -47,7 +50,7 @@
     clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.classList.remove('on'); }, action ? 6000 : 2600);
   }
   var LABELS = { edit: 'Edit', open: 'Open and fill', copyUser: 'Copy username', copySecret: 'Copy secret', reveal: 'Show or hide',
-    menu: 'Menu', fav: 'Favourite', pin: 'Pin note', toggleSecret: 'Show or hide', shareScan: 'Share', delScan: 'Delete scan', copyNum: 'Copy number', revealNum: 'Show or hide', clearQ: 'Clear search' };
+    menu: 'Menu', tune: 'Filter and sort', scanMore: 'More options', fav: 'Favourite', pin: 'Pin note', toggleSecret: 'Show or hide', shareScan: 'Share', delScan: 'Delete scan', copyNum: 'Copy number', revealNum: 'Show or hide', clearQ: 'Clear search' };
   function a11y(root) {
     [].forEach.call((root || document).querySelectorAll('button[data-a]'), function (b) {
       if (!b.getAttribute('aria-label') && LABELS[b.dataset.a] && !/[A-Za-z]{3}/.test(b.textContent)) b.setAttribute('aria-label', LABELS[b.dataset.a]);
@@ -58,7 +61,7 @@
     var n = S.dates.filter(function (d) { return nextOcc(d).days <= 7; }).length;
     var b = document.querySelector('[data-t=dates]'); if (!b) return;
     var i = b.querySelector('.badge'); if (i) i.remove();
-    if (n) { i = document.createElement('i'); i.className = 'badge'; i.textContent = n; b.appendChild(i); }
+    if (n) { i = document.createElement('i'); i.className = 'badge'; i.textContent = n; b.querySelector('span').appendChild(i); }
   }
   function tiles(scope) {
     [].forEach.call((scope || document).querySelectorAll('.card h3, .big h3'), function (h) {
@@ -73,7 +76,11 @@
     var mb = document.getElementById('minibar'), h = document.querySelector('#app h1');
     if (!mb) return; mb.firstChild.textContent = h ? h.textContent : ''; mb.classList.remove('on');
   }
+  var lastY = 0;
   window.addEventListener('scroll', function () {
+    var fab = document.querySelector('.fab'), y = window.scrollY;
+    if (fab && Math.abs(y - lastY) > 6) fab.classList.toggle('away', y > lastY && y > 40 && y + window.innerHeight < document.documentElement.scrollHeight - 30);
+    lastY = y;
     var mb = document.getElementById('minibar'); if (!mb) return;
     mb.classList.toggle('on', window.scrollY > 56 && !!mb.firstChild.textContent);
   }, { passive: true });
@@ -264,7 +271,7 @@
   });
 
   /* ---------- theme ---------- */
-  var ACCENTS = ['#4338ca', '#087f8c', '#d6204f', '#b85c00', '#1f8a3d'];
+  var ACCENTS = ['#524dc9', '#087f8c', '#d6204f', '#b85c00', '#1f8a3d'];
   function applyTheme() {
     var t = S.info.theme || 0, h = document.documentElement;
     var dark = t === 2 || (t === 0 && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -272,38 +279,21 @@
     if (S.info.accent) h.setAttribute('data-accent', S.info.accent); else h.removeAttribute('data-accent');
   }
   /* ---------- settings ---------- */
-  function settingsHTML() {
-    var i = S.info;
-    function sw(key, on, label) {
-      return '<button class="switch' + (on ? ' on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="' + label + '" data-a="setS" data-k="' + key + '" data-v="' + (on ? 0 : 1) + '"><i></i></button>';
-    }
-    function chips(key, cur, opts) {
-      return '<div class="chips' + (opts.length <= 3 ? ' segc' : '') + '" style="flex-wrap:wrap">' + opts.map(function (o) { return '<button class="chip' + (cur === o[0] ? ' on' : '') + '" data-a="setS" data-k="' + key + '" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
-    }
-    return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
-      '<h1 style="font-size:30px;margin-top:12px">Settings</h1>' +
-      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🔤 Text size</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Make everything in Tools smaller or bigger.</p>' +
-        chips('text_zoom', i.textZoom || 100, [[90, 'Small'], [100, 'Normal'], [115, 'Large'], [130, 'Extra large']]) + '</div>' +
-      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🎨 Appearance</h3>' +
-        chips('theme', i.theme || 0, [[0, 'Auto'], [1, 'Light'], [2, 'Dark']]) +
-        '<div class="chips" style="margin-top:12px">' + ACCENTS.map(function (c, k) { return '<button class="swatch' + ((i.accent || 0) === k ? ' on' : '') + '" style="background:' + c + '" data-a="setS" data-k="accent" data-v="' + k + '" aria-label="Accent colour ' + (k + 1) + '"></button>'; }).join('') + '</div></div>' +
-      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🔒 Lock after leaving the app</h3><p class="sub" style="white-space:normal;margin:0 0 10px">How long Tools can stay in the background before it asks for your fingerprint or PIN again.</p>' +
-        chips('auto_lock_s', i.autoLockSec == null ? 30 : i.autoLockSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [300, '5 min'], [0, 'Never']]) + '</div>' +
-      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📋 Clear copied passwords</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Passwords and PINs you copy are wiped from the clipboard after:</p>' +
-        chips('clip_s', i.clipSec == null ? 60 : i.clipSec, [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Never']]) + '</div>' +
-      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">📳 Gentle vibration</h3><p class="sub" style="white-space:normal;margin:0 0 10px">A soft tap when you press buttons, save or delete.</p>' +
-        sw('haptics', !(i.haptics === false || i.haptics === 0), 'Gentle vibration') + '</div>' +
-      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">⏰ Reminder time</h3><p class="sub" style="white-space:normal;margin:0 0 10px">When birthdays, dates and ID expiries are announced. Android may deliver a little late when battery saving is on. If a day is skipped (phone off), Tools shows what you missed the next time it runs.</p>' +
-        chips('remind_hour', i.remindHour == null ? 9 : i.remindHour, [[7, '7 am'], [8, '8 am'], [9, '9 am'], [10, '10 am'], [12, '12 pm'], [18, '6 pm'], [20, '8 pm']]) + '</div>' +
-      bigCard('📥', 'Import logins from a CSV file', 'Move your passwords in from Chrome, Edge or Bitwarden exports. Duplicates are skipped.', 'importPick') +
-      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🙈 Block screenshots</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Hide Tools from screenshots, screen recordings and the recent-apps view.</p>' +
-        sw('secure', !!i.secure, 'Block screenshots') + '</div>' +
-      '<div class="card"><h3 style="margin:0 0 4px;font-weight:500">🧩 Home-screen widget</h3><p class="sub" style="white-space:normal;margin:0 0 10px">Add the "Tools dates" widget from your launcher to see upcoming birthdays. Show their names on it?</p>' +
-        sw('widget_names', i.widgetNames !== false, 'Show names on the widget') + '</div>' +
-      bigCard('🗑️', 'Recently deleted', 'Restore a login, note or date you deleted in the last 30 days.', 'goTrash') +
-      bigCard('🆘', 'Emergency sheet', 'Make a summary of key accounts to share with a family member.', 'goEmergency') +
-      bigCard('🐞', 'Error log', 'See and share technical errors if something goes wrong.', 'goLog') +
-      bigCard('🛡️', 'Security check', 'Find reused and weak passwords, and set how many old passwords to keep.', 'goSecurity');
+  /* every choice in one place: key, value now, title, explanation, options */
+  function choices(k) {
+    var i = S.info, d = function (v, x) { return v == null ? x : v; };
+    return {
+      text_zoom: { now: i.textZoom || 100, t: 'Text size', why: 'Make everything in Tools smaller or bigger.', o: [[90, 'Small'], [100, 'Normal'], [115, 'Large'], [130, 'Extra large']] },
+      theme: { now: i.theme || 0, t: 'Appearance', why: 'Auto follows your phone.', o: [[0, 'Auto'], [1, 'Light'], [2, 'Dark']] },
+      auto_lock_s: { now: d(i.autoLockSec, 30), t: 'Lock after leaving the app', why: 'How long Tools can stay in the background before it asks for your fingerprint or PIN again.', o: [[15, '15 s'], [30, '30 s'], [60, '1 min'], [300, '5 min'], [0, 'Never']] },
+      clip_s: { now: d(i.clipSec, 60), t: 'Clear copied passwords', why: 'Passwords and PINs you copy are wiped from the clipboard after this time.', o: [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [0, 'Never']] },
+      remind_hour: { now: d(i.remindHour, 9), t: 'Reminder time', why: 'When birthdays, dates and ID expiries are announced. Android may deliver a little late when battery saving is on. If a day is skipped (phone off), Tools shows what you missed the next time it runs.', o: [[7, '7 am'], [8, '8 am'], [9, '9 am'], [10, '10 am'], [12, '12 pm'], [18, '6 pm'], [20, '8 pm']] }
+    }[k];
+  }
+  function choiceText(k) { var c = choices(k), m = c.o.filter(function (o) { return o[0] === c.now; })[0]; return m ? m[1] : ''; }
+  function ago(t) {
+    var d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t || Date.now()).setHours(0, 0, 0, 0)) / 86400000);
+    return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 7 ? d + ' days ago' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   }
   function parseCsv(t) {
     var rows = [], row = [], f = '', q = false, i, c;
@@ -518,14 +508,14 @@
     if (type === 'BANK') {
       return '<div class="gen"><small class="muted">PIN length</small><div class="chips">' + [4, 6, 8].map(function (n) {
         return '<button class="chip' + (G.pinLen === n ? ' on' : '') + '" data-a="pinlen" data-l="' + n + '">' + n + ' digits</button>';
-      }).join('') + '</div><div class="meter"><i id="meterfill"></i></div><div class="genrow"><span id="strength" class="muted"></span><button class="btn" data-a="gen">🎲 Generate PIN</button></div></div>';
+      }).join('') + '</div></div>';
     }
     var len = G.len || 16;
     return '<div class="gen"><small class="muted">Length: <b id="g_len_v">' + len + '</b></small>' +
       '<input type="range" id="g_len" aria-label="Password length" min="8" max="32" value="' + len + '"><div class="chips wrap">' +
       [['upper', 'A-Z'], ['lower', 'a-z'], ['digits', '0-9'], ['symbols', '#$%']].map(function (o) {
         return '<button class="chip' + (G[o[0]] ? ' on' : '') + '" data-a="gopt" data-o="' + o[0] + '" aria-pressed="' + (G[o[0]] ? 'true' : 'false') + '" aria-label="' + ({ upper: 'Capital letters', lower: 'Small letters', digits: 'Numbers', symbols: 'Symbols' }[o[0]] || o[1]) + '">' + o[1] + '</button>';
-      }).join('') + '</div><div class="meter"><i id="meterfill"></i></div><div class="genrow"><span id="strength" class="muted"></span><button class="btn" data-a="gen">🎲 Generate password</button></div></div>';
+      }).join('') + '</div></div>';
   }
   function showStrength() {
     var el = document.getElementById('strength'), f = document.getElementById('f_secret'); if (!el || !f) return;
@@ -547,6 +537,11 @@
     overlay.querySelector('.sheet').classList.add('actionsheet');
   }
   function ticked(b) {   // the tapped copy icon turns into a tick for a moment
+    if (b.classList.contains('fv')) {
+      var w = b.querySelector('small'); if (b.classList.contains('done')) return;
+      b.classList.add('done'); w.innerHTML = svg('check', 14) + '<span>Copied</span>';
+      setTimeout(function () { b.classList.remove('done'); w.innerHTML = svg('copy', 14) + '<span>Copy</span>'; }, 1300); return;
+    }
     if (!b.classList.contains('icon') || b.classList.contains('done')) return;
     b.classList.add('done'); b.innerHTML = svg('check', 20);
     setTimeout(function () { b.classList.remove('done'); b.innerHTML = svg('copy', 20); }, 1300);
@@ -566,10 +561,11 @@
   function go(screen) {
     var sameTabs = S.screen === 'vault' && screen === 'vault' && !!document.querySelector('#app .nav');
     var was = S.screen, same = was === screen && screen !== 'vault', keepY = same ? window.scrollY : 0;
+    if (was === 'vault' && screen !== 'vault') S.backY = window.scrollY; else if (screen === 'vault' && was === 'vault') S.backY = 0;
     S.screen = screen; dropOverlay();
     var mb = document.getElementById('menuBox'); if (mb) mb.remove();
-    var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML, settings: settingsHTML, trash: trashHTML, log: logHTML, emergency: emergencyHTML }[screen]();
-    root.innerHTML = '<div class="screen' + (sameTabs ? ' tabswitch' : same ? ' same' : was === 'vault' && screen !== 'lock' ? ' push' : screen === 'vault' && was && was !== 'lock' && was !== 'welcome' ? ' pop' : '') + '">' + html + '</div>';
+    var html = { lock: lockHTML, welcome: welcomeHTML, vault: vaultHTML, backup: backupHTML, security: securityHTML, trash: trashHTML, log: logHTML, emergency: emergencyHTML }[screen]();
+    root.innerHTML = '<div class="screen' + (sameTabs ? ' tabswitch' : same ? ' same' : was === 'vault' && screen !== 'lock' ? ' push' : screen === 'vault' && was && was !== 'lock' && was !== 'welcome' ? ' pop' : screen === 'vault' && was === 'lock' ? ' hello' : '') + '">' + html + '</div>';
     a11y(root); tiles(root); window.scrollTo(0, keepY); miniBar();
     if (screen === 'vault') { if (!sameTabs) LAST_TAB = S.tab; placePill(); }
     if (screen === 'vault') {
@@ -580,7 +576,7 @@
   }
 
   function lockHTML() {
-    return '<div class="lock"><div class="disc">' + svg('lock', 54) + '</div><h1>Tools</h1><p class="muted">Your vault is locked</p>' +
+    return '<div class="lock"><div class="disc">' + svg('lock', 54) + '</div><h1>Welcome back</h1><p class="muted">Everything is safe and locked</p>' +
       '<button class="btn big-btn" data-a="unlock">Unlock</button><small class="muted lockhint">Fingerprint, face or screen lock</small></div>';
   }
   function bigCard(emoji, title, text, action) {
@@ -600,9 +596,9 @@
     return '<div class="top"><div class="grow"><h1>' + titles[S.tab] + '</h1><div class="muted" id="count"></div></div>' +
       '</div><div id="bannerBox"></div>' +
       (searchable ? '<div class="sw"><div class="swin"><input class="search" id="q" placeholder="Search" autocomplete="off" value="' + esc(S.q) + '">' +
-        '<button class="clr' + (S.q ? '' : ' hidden') + '" id="clr" data-a="clearQ">✕</button></div><button class="cancelq" data-a="cancelQ">Cancel</button></div>' : '') +
-      (S.tab === 'vault' ? '<div class="chips" id="chips"></div>' : '') + '<div id="list"></div>' +
-      (S.tab !== 'scan' && S.tab !== 'settings' ? '<button class="fab" data-a="add">' + svg('plus', 22) + '<b>Add</b></button>' : '') +
+        '<button class="clr' + (S.q ? '' : ' hidden') + '" id="clr" data-a="clearQ">✕</button></div><button class="cancelq" data-a="cancelQ">Cancel</button>' + (S.tab === 'vault' ? '<button class="tunebtn" data-a="tune">' + svg('tune', 22) + '</button>' : '') + '</div>' : '') +
+      (S.tab === 'vault' ? '<div class="tunebox" id="tunebox"><div class="chips" id="chips"></div></div><div id="favs"></div>' : '') + '<div id="list"></div>' +
+      (S.tab !== 'scan' && S.tab !== 'settings' ? '<button class="fab" data-a="add" aria-label="Add">' + svg('plus', 26) + '</button>' : '') +
       '<nav class="nav"><i class="navpill"></i>' + navs.map(function (n) {
         return '<button class="' + (S.tab === n[0] ? 'on' : '') + '" data-a="tab" data-t="' + n[0] + '" aria-label="' + n[2] + '"' + (S.tab === n[0] ? ' aria-current="page"' : '') + '><span>' + n[1] + '</span><em>' + n[2] + '</em></button>';
       }).join('') + '</nav>';
@@ -656,7 +652,7 @@
     ({ vault: renderVault, notes: renderNotes, dates: renderDates, ids: renderIds, scan: renderScan, settings: renderHub })[S.tab]();
     if (S.q && S.tab !== 'scan' && S.tab !== 'settings') addAlso();
     var L = document.getElementById('list'), none = !!L.querySelector(':scope>.empty');
-    L.classList.toggle('grp', (S.tab === 'vault' || S.tab === 'settings') && !none); L.classList.toggle('sep', S.tab !== 'vault' && S.tab !== 'settings' && !none);
+    L.classList.toggle('grp', S.tab === 'vault' && !none); L.classList.toggle('sep', S.tab !== 'vault' && !none); L.classList.toggle('two', S.tab === 'notes' && !none);
     a11y(L);   // the list is redrawn often: keep icon-only buttons labelled for screen readers
   }
   function addAlso() {
@@ -679,7 +675,22 @@
     while (part.firstChild) L.appendChild(part.firstChild);
     if (rows.length > 8) REST = setTimeout(addRows, 32, rows.slice(8), more);
   }
+  function showTune() {   // filters stay visible while one is in use
+    var b = document.getElementById('tunebox'), t = document.querySelector('.tunebtn'); if (!b || !t) return;
+    var used = S.filter !== 'all' || S.sort === 'new', on = !!S.tune || used;
+    b.classList.toggle('open', on); t.classList.toggle('on', used); t.setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+  function hello() { var h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
+  function favsHTML() {   // starred logins, one tap to copy
+    if (S.q || S.filter !== 'all') return '';
+    var f = S.entries.filter(function (e) { return e.fav; }).sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+    if (!f.length) return '';
+    return '<div class="gh">Quick copy</div><div class="favs">' + f.slice(0, 12).map(function (e) {
+      return '<button class="fv" data-a="copySecret" data-id="' + esc(e.id) + '" aria-label="Copy ' + (e.type === 'WEB' ? 'password' : 'PIN') + ' of ' + esc(e.name) + '">' + avatarHTML(e) + '<b>' + esc(e.name) + '</b><small>' + svg('copy', 14) + '<span>Copy</span></small></button>'; }).join('') + '</div><div class="gh">All logins</div>';
+  }
+  var OPEN = {};   // rows that were open stay open when the list is redrawn (for example after tapping Star)
   function renderVault() {
+    OPEN = {}; [].forEach.call(document.querySelectorAll('#list .entry.open'), function (r) { OPEN[r.dataset.id] = 1; });
     var q = S.q.toLowerCase();
     var shown = S.entries.filter(function (e) {
       return (S.filter === 'all' || (S.filter === 'FAV' ? e.fav : e.type === S.filter)) &&
@@ -689,103 +700,104 @@
       return (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (S.sort === 'new' ? ((b.changed || 0) - (a.changed || 0)) || byName : byName);
     }).map(function (x) { return x.e; });
     var bad = audit().bad;
-    document.getElementById('count').innerHTML = S.entries.length + ' saved' + (bad ? ' · <a class="fixpill" data-a="goSecurity">⚠ ' + bad + ' to fix</a>' : '');
+    document.getElementById('count').innerHTML = hello() + ' · ' + (bad ? '<a class="fixpill" data-a="goSecurity">' + bad + ' to fix</a>' : S.entries.length + ' saved');
     var cnt = { all: S.entries.length, FAV: S.entries.filter(function (e) { return e.fav; }).length,
       WEB: S.entries.filter(function (e) { return e.type === 'WEB'; }).length, BANK: S.entries.filter(function (e) { return e.type === 'BANK'; }).length };
     document.getElementById('chips').innerHTML = [['all', 'All'], ['FAV', '★ Saved'], ['WEB', 'Websites'], ['BANK', 'Banking']].map(function (c) {
       return '<button class="chip' + (S.filter === c[0] ? ' on' : '') + '" data-a="filter" data-f="' + c[0] + '">' + c[1] + (cnt[c[0]] ? ' <small>' + cnt[c[0]] + '</small>' : '') + '</button>';
     }).join('') + '<button class="chip sortchip" data-a="toggleSort">↕ ' + (S.sort === 'new' ? 'Newest' : 'A–Z') + '</button>';
+    showTune(); document.getElementById('favs').innerHTML = favsHTML();
     var CAP = 150 * (S.pages || 1);
     var more = shown.length > CAP ? '<button class="more-rows" data-a="moreRows">Show more (' + (shown.length - CAP) + ' left)</button>' : '';
     var first = Math.max(FIRST_ROWS, CAP - 150);   // draw one screenful now, the rest in small batches once the motion has finished
     clearTimeout(REST); if (shown.length > first) REST = setTimeout(addRows, 420, shown.slice(first, CAP), more);
     document.getElementById('list').innerHTML = shown.length ? shown.slice(0, first).map(cardHTML).join('') + (shown.length > first ? '' : more) :
-      ((S.q || S.filter !== 'all') && S.entries.length ? empty('🔍', 'No matches', 'Try a different word or filter') : empty('🔐', 'Nothing here yet', 'Tap Add to save a login or PIN'));
+      ((S.q || S.filter !== 'all') && S.entries.length ? empty('🔍', 'No matches', 'Try a different word or filter') : empty('🔐', 'Nothing here yet', 'Tap + to save a login or PIN'));
   }
   function empty(emoji, t1, t2) {
     return '<div class="empty"><div class="big-emoji">' + emoji + '</div><p style="font-size:20px;margin:12px 0 4px">' + t1 + '</p><p class="muted" style="margin:0">' + t2 + '</p></div>';
   }
   function capRows(items) { var cap = 150 * (S.pages || 1); return { rows: items.slice(0, cap), more: items.length > cap ? '<button class="more-rows" data-a="moreRows">Show more (' + (items.length - cap) + ' left)</button>' : '' }; }
   function renderHub() {
-    var n = audit().bad, i = S.info;
-    function row(a, hue, emoji, name, sub) {
-      return '<div class="card setrow" data-a="' + a + '" role="button" tabindex="0"><span class="tile" style="--h:' + hue + '">' + emoji + '</span><div class="grow"><div class="name">' + name + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>' + svg('chevron', 18) + '</div>';
+    var n = audit().bad, i = S.info, last = Math.max(i.lastBackup || 0, i.lastAuto || 0);
+    function body(hue, emoji, name, sub) { return '<span class="tile" style="--h:' + hue + '">' + emoji + '</span><div class="grow"><div class="name">' + name + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>'; }
+    function row(a, hue, emoji, name, value, k) {
+      return '<div class="setrow" data-a="' + a + '"' + (k ? ' data-k="' + k + '"' : '') + ' role="button" tabindex="0">' + body(hue, emoji, name) + (value ? '<em>' + value + '</em>' : '') + svg('chevron', 16) + '</div>';
     }
+    function pick(k, hue, emoji, name) { return row('pick', hue, emoji, name, choiceText(k), k); }
+    function sw(k, on, hue, emoji, name, sub) {
+      return '<div class="setrow">' + body(hue, emoji, name, sub) + '<button class="switch' + (on ? ' on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="' + name + '" data-a="setS" data-k="' + k + '" data-v="' + (on ? 0 : 1) + '"><i></i></button></div>';
+    }
+    function group(title, rows) { return (title ? '<div class="gh">' + title + '</div>' : '') + '<div class="card setgrp">' + rows + '</div>'; }
     document.getElementById('count').textContent = 'Security, backup and preferences';
     document.getElementById('list').innerHTML =
-      row('lockNow', 20, '🔒', 'Lock now', 'Ask for your fingerprint or PIN again') +
-      row('goSettings', 215, '⚙️', 'Settings', 'Text size, theme, auto-lock') +
-      row('goSecurity', n ? 350 : 140, '🛡️', 'Security check', n ? n + ' to fix' : 'All good') +
-      row('goBackup', 190, '☁️', 'Backup &amp; restore', i.lastBackup ? 'Last backup ' + new Date(i.lastBackup).toLocaleDateString() : 'Encrypted copy on Google Drive') +
-      row('checkUpd', 270, '⬇️', 'Check for updates', 'Version ' + esc(i.versionName) + ' · interface ' + esc(i.uiVersion));
+      group('', row('goSecurity', n ? 350 : 140, '🛡️', 'Security check', n ? n + ' to fix' : 'All good') +
+        row('goBackup', 190, '☁️', 'Backup &amp; restore', last ? ago(last) : 'Not yet') +
+        row('lockNow', 20, '🔒', 'Lock now')) +
+      group('Comfort', pick('text_zoom', 215, '🔤', 'Text size') + pick('theme', 300, '🎨', 'Appearance') +
+        pick('remind_hour', 260, '⏰', 'Reminder time') + sw('haptics', !(i.haptics === false || i.haptics === 0), 45, '📳', 'Gentle vibration')) +
+      group('Privacy', pick('auto_lock_s', 10, '⏱️', 'Lock after') + pick('clip_s', 170, '📋', 'Clear copied') +
+        sw('secure', !!i.secure, 240, '🙈', 'Block screenshots', 'Also hides Tools in recent apps') +
+        sw('widget_names', i.widgetNames !== false, 120, '🧩', 'Names on the widget', 'For the “Tools dates” home-screen widget')) +
+      group('More', row('importPick', 200, '📥', 'Import logins (CSV)') + row('goTrash', 0, '🗑️', 'Recently deleted') + row('goEmergency', 340, '🆘', 'Emergency sheet') +
+        row('goLog', 80, '🐞', 'Error log') + row('checkUpd', 270, '⬇️', 'Check for updates', 'v' + esc(i.uiVersion)));
   }
+  var HUES = [45, 145, 210, 335, 265, 20, 180];   // a note keeps its colour
+  function noteHue(id) { var h = 0; id = String(id); for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 9973; return HUES[h % HUES.length]; }
   function renderNotes() {
     var q = S.q.toLowerCase();
     var shown = S.notes.filter(function (n) { return !q || (n.title + ' ' + n.body).toLowerCase().indexOf(q) >= 0; })
       .sort(function (a, b) { return (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (b.updated || 0) - (a.updated || 0); });
     document.getElementById('count').textContent = S.notes.length + ' note' + (S.notes.length === 1 ? '' : 's');
-    var pinned = shown.filter(function (n) { return n.pin; }), seen = false, cp = capRows(shown); shown = cp.rows;
-    function rel(t) {
-      var d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t || Date.now()).setHours(0, 0, 0, 0)) / 86400000);
-      return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 7 ? d + ' days ago' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-    }
-    document.getElementById('list').innerHTML = shown.length ? shown.map(function (n, k) {
-      var h = '';
-      if (pinned.length && k === 0) h = '<div class="gh">Pinned</div>';
-      if (pinned.length && !n.pin && !seen) { seen = true; h = '<div class="gh">Notes</div>'; }
-      var words = (n.body || '').trim() ? (n.body.trim().split(/\s+/).length) : 0;
-      return h + '<div class="card note' + (n.pin ? ' pinned' : '') + '" data-a="editNote" data-id="' + esc(n.id) + '"><button class="icon star' + (n.pin ? ' on' : '') + '" style="float:right;margin:-6px -8px 0 8px" data-a="pinNote" data-id="' + esc(n.id) + '" aria-label="' + (n.pin ? 'Unpin' : 'Pin') + '">' + svg('pin', 20) + '</button>' +
+    var cp = capRows(shown); shown = cp.rows;
+    document.getElementById('list').innerHTML = shown.length ? shown.map(function (n) {
+      return '<div class="card note" style="--h:' + noteHue(n.id) + '" data-a="editNote" data-id="' + esc(n.id) + '"><button class="icon pin' + (n.pin ? ' on' : '') + '" data-a="pinNote" data-id="' + esc(n.id) + '" aria-label="' + (n.pin ? 'Unpin' : 'Pin') + '">' + svg('pin', 18) + '</button>' +
         '<div class="name">' + esc(n.title || 'Untitled') + '</div>' +
         '<div class="sub clamp">' + esc((n.body || '').slice(0, 160)) + '</div>' +
-        '<div class="sub nmeta">' + rel(n.updated) + (words ? ' · ' + words + ' word' + (words > 1 ? 's' : '') : '') + '</div></div>';
-    }).join('') + cp.more : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('📝', 'No notes yet', 'Tap Add to write one. Notes are encrypted.');
+        '<div class="nmeta">' + ago(n.updated) + '</div></div>';
+    }).join('') + cp.more : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('📝', 'No notes yet', 'Tap + to write one. Notes are encrypted.');
   }
   function renderDates() {
     var items = S.dates.map(function (d) { var o = nextOcc(d); return { d: d, o: o }; })
       .sort(function (a, b) { return a.o.days - b.o.days; });
     document.getElementById('count').textContent = S.dates.length + ' saved';
     if (S.q) items = items.filter(function (x) { return (x.d.title || '').toLowerCase().indexOf(S.q.toLowerCase()) >= 0; });
-    var lastGroup = '', hero = '';
-    if (!S.q && items.length) {
-      var f = items[0], fd = f.d, fdays = f.o.days;
-      hero = '<div class="card hero" data-a="editDate" data-id="' + esc(fd.id) + '"><small>Next up</small><div class="hname">' + (fd.kind === 'birthday' ? '🎂 ' : '⭐ ') + esc(fd.title) + '</div>' +
-        '<div class="hbig">' + (fdays === 0 ? 'Today' : fdays === 1 ? 'Tomorrow' : fdays) + (fdays > 1 ? '<span> days</span>' : '') + '</div>' +
-        '<div class="sub">' + fd.day + ' ' + MONTHS[fd.month - 1] + (fd.kind === 'birthday' && fd.year ? ' · turns ' + (f.o.date.getFullYear() - fd.year) : '') + '</div></div>';
+    function icon(d) { return d.kind === 'birthday' ? '🎂' : '⭐'; }
+    function about(x, long) { return x.d.day + ' ' + MONTHS[x.d.month - 1] + (x.d.kind === 'birthday' ? (long ? ' · birthday' : '') + (x.d.year ? ' · turns ' + (x.o.date.getFullYear() - x.d.year) : '') : ''); }
+    var any = items.length, hero = '', lastGroup = '';
+    if (!S.q && any) {   // the next date gets the ring, and is not repeated in the list
+      var f = items.shift(), n = f.o.days, part = Math.max(4, Math.round(100 * (1 - Math.min(n, 30) / 30)));
+      hero = '<div class="card hero" data-a="editDate" data-id="' + esc(f.d.id) + '"><div class="ring" style="--p:' + part + '%"><div>' + (n === 0 ? '<span>Today</span>' : n + '<small>day' + (n > 1 ? 's' : '') + '</small>') + '</div></div>' +
+        '<div class="grow"><small>Next up</small><div class="hname">' + icon(f.d) + ' ' + esc(f.d.title) + '</div><div class="sub">' + about(f, true) + '</div></div></div>';
     }
-    function group(days) { return days === 0 ? 'Today' : days <= 7 ? 'Next 7 days' : days <= 30 ? 'This month' : 'Later'; }
-    var cpd = capRows(items); var all = items; items = cpd.rows;
-    document.getElementById('list').innerHTML = all.length ? hero + items.map(function (x) {
-      var d = x.d, days = x.o.days, bd = d.kind === 'birthday';
-      var g = group(days), head = g !== lastGroup ? '<div class="gh">' + g + '</div>' : ''; lastGroup = g;
-      var when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : 'In ' + days + ' days';
-      var age = bd && d.year ? ' · turns ' + (x.o.date.getFullYear() - d.year) : '';
-      return head + '<div class="card entry" data-a="editDate" data-id="' + esc(d.id) + '" style="cursor:pointer"><div class="head">' +
-        '<div class="datebadge' + (bd ? ' bd' : '') + '"><b>' + d.day + '</b><span>' + MONTHS[d.month - 1].slice(0, 3) + '</span></div><div class="grow"><div class="name">' + (bd ? '🎂 ' : '⭐ ') + esc(d.title) + '</div>' +
-        '<div class="sub">' + (bd ? 'Birthday' : 'Important date') + age + '</div></div>' +
-        '<div class="pill' + (days <= 1 ? ' hot' : '') + '">' + when + '</div></div></div>';
-    }).join('') + cpd.more : empty('🎂', 'No dates yet', 'Add birthdays and important dates to get reminders.');
+    function group(days) { return days === 0 ? 'Today' : days <= 7 ? 'Next 7 days' : days <= 30 ? 'This month' : 'Coming later'; }
+    var cpd = capRows(items);
+    document.getElementById('list').innerHTML = any ? hero + cpd.rows.map(function (x) {
+      var d = x.d, days = x.o.days, g = group(days), head = g !== lastGroup ? '<div class="gh">' + g + '</div>' : ''; lastGroup = g;
+      return head + '<div class="card line" data-a="editDate" data-id="' + esc(d.id) + '"><div class="avatar">' + icon(d) + '</div><div class="grow"><div class="name">' + esc(d.title) + '</div>' +
+        '<div class="sub">' + about(x) + '</div></div><em' + (days <= 1 ? ' class="hot"' : '') + '>' + (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days + ' days') + '</em></div>';
+    }).join('') + cpd.more : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('🎂', 'No dates yet', 'Add birthdays and important dates to get reminders.');
   }
   function expDays(c) {
     if (!c.expiry) return null; var p = c.expiry.split('-'); if (p.length !== 3) return null;
     var t = new Date(); t.setHours(0, 0, 0, 0);
     return Math.round((new Date(+p[0], +p[1] - 1, +p[2]) - t) / 86400000);
   }
-  function expPill(c) {
-    var d = expDays(c); if (d === null) return '';
-    var txt = d < 0 ? 'Expired' : d === 0 ? 'Expires today' : d <= 90 ? 'Expires in ' + d + ' days' : 'Valid till ' + c.expiry;
-    return '<div class="pill' + (d <= 30 ? ' hot' : '') + '">' + txt + '</div>';
-  }
+  var CARDS = { aadhaar: ['#4a47b8', '#6a55c4'], pan: ['#1f5f9e', '#2f74b0'], licence: ['#9a4524', '#ad5a30'], passport: ['#1f6660', '#2b7a70'], voter: ['#7a3a86', '#8f4d98'], photo: ['#96395c', '#ab4c6c'], other: ['#47506a', '#5a6480'] };
+  function niceDate(iso) { var p = iso.split('-'); return p.length === 3 ? (+p[2]) + ' ' + MONTHS[+p[1] - 1] + ' ' + p[0] : iso; }
   function renderIds() {
     document.getElementById('count').textContent = S.cards.length + ' saved · encrypted';
     var qq = S.q.toLowerCase(), cards = S.cards.filter(function (x) { return !qq || (x.title || '').toLowerCase().indexOf(qq) >= 0 || (x.note || '').toLowerCase().indexOf(qq) >= 0 || ((KINDS[x.kind] || [])[1] || '').toLowerCase().indexOf(qq) >= 0; });
-    var soon = S.cards.filter(function (c) { var d = expDays(c); return d !== null && d <= 30; });
-    var banner = soon.length && !S.q ? '<div class="card warn"><b>' + soon.length + ' expiring soon</b><div class="sub">' + soon.map(function (c) { return esc(c.title); }).join(', ') + '</div></div>' : '';
-    var cpi = capRows(cards.slice().sort(function (a, b) { return a.title.toLowerCase() < b.title.toLowerCase() ? -1 : 1; }));
-    document.getElementById('list').innerHTML = cards.length ? banner + cpi.rows.map(function (c) {
-      var k = KINDS[c.kind] || KINDS.other, n = (c.front ? 1 : 0) + (c.back ? 1 : 0);
-      return '<div class="card entry" data-a="viewCard" data-id="' + esc(c.id) + '" style="cursor:pointer"><div class="head"><div class="avatar idtile">' + k[0] + '</div>' +
-        '<div class="grow"><div class="name">' + esc(c.title) + '</div><div class="sub">' + k[1] + (n ? ' · ' + n + ' photo' + (n > 1 ? 's' : '') : '') + '</div></div>' + (expPill(c) || svg('chevron', 18)) + '</div></div>';
-    }).join('') + cpi.more : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('🪪', 'No IDs or photos yet', 'Tap Add to keep an ID card or photo, encrypted on this phone.');
+    var rows = cards.map(function (c) { var d = expDays(c); return { c: c, d: d, soon: d !== null && d <= 30 ? d : 1e9, n: (c.title || '').toLowerCase() }; })
+      .sort(function (a, b) { return a.soon - b.soon || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0); });   // needs renewing first, then by name
+    var cpi = capRows(rows);
+    document.getElementById('list').innerHTML = rows.length ? cpi.rows.map(function (x) {
+      var c = x.c, d = x.d, k = KINDS[c.kind] || KINDS.other, col = CARDS[c.kind] || CARDS.other;
+      var has = c.front && c.back ? 'Front and back saved' : c.front || c.back ? '1 photo saved' : 'Number only';
+      var line = d === null ? has : d < 0 ? 'Expired on ' + niceDate(c.expiry) : d === 0 ? 'Expires today' : d <= 90 ? 'Expires in ' + d + ' day' + (d > 1 ? 's' : '') : 'Valid until ' + niceDate(c.expiry);
+      return '<div class="card wal" data-a="viewCard" data-id="' + esc(c.id) + '" style="--a:' + col[0] + ';--b:' + col[1] + '"><div class="wr"><div class="grow"><div class="name">' + esc(c.title) + '</div>' + (c.title === k[1] ? '' : '<div class="wk">' + k[1] + '</div>') + '</div><span class="wi">' + k[0] + '</span></div>' +
+        '<div class="wr"><div class="grow">' + line + '</div><span class="tag' + (d !== null && d <= 30 ? ' hot' : '') + '">' + (d !== null && d < 0 ? 'Expired' : d !== null && d <= 30 ? 'Renew soon' : 'Show') + '</span></div></div>';
+    }).join('') + cpi.more : S.q ? empty('🔍', 'No matches', 'Try a different word') : empty('🪪', 'No IDs or photos yet', 'Tap + to keep an ID card or photo, encrypted on this phone.');
   }
   var scanNames = {};
   function scanLabel(name) { return scanNames[name] || scanTitle(name); }
@@ -804,15 +816,12 @@
         '<button class="btn danger" data-a="qrClear">Clear</button></div></div>';
     }
     document.getElementById('list').innerHTML =
-      '<div class="scantiles"><button class="stile" data-a="scanDoc"><span class="sico" style="--h:215">' + svg('scan', 26) + '</span><b>Scan document</b><small>Edges detected, saved as PDF</small></button>' +
-      '<button class="stile" data-a="scanQr"><span class="sico" style="--h:150">' + svg('qr', 26) + '</span><b>QR / barcode</b><small>Read a code with the camera</small></button></div>' + qr +
+      '<button class="bigscan" data-a="scanDoc"><span>' + svg('scan', 36) + '</span><b>Scan a document</b><small>Point at the paper. It is saved as a PDF.</small></button>' +
+      '<div class="card line" data-a="scanQr" role="button" tabindex="0"><span class="sico" style="--h:150">' + svg('qr', 22) + '</span><div class="grow"><div class="name">Scan a QR or barcode</div></div>' + svg('chevron', 18) + '</div>' + qr +
       (scans.length ? '<div class="gh">Saved scans</div>' + scans.map(function (f) {
-        var pages = '';
-        return '<div class="card scanrow" data-a="openScan" data-n="' + esc(f.name) + '" style="cursor:pointer"><div class="head"><div class="avatar idtile">📄</div><div class="grow"><div class="name" style="font-size:16px">' + esc(scanLabel(f.name)) + '</div>' +
-          '<div class="sub">' + (f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB') + ' · PDF</div></div>' + svg('chevron', 18) + '</div>' +
-          '<div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-a="renameScan" data-n="' + esc(f.name) + '">' + svg('pencil', 16) + ' Rename</button>' +
-          '<button class="btn ghost" data-a="shareScan" data-n="' + esc(f.name) + '">' + svg('share', 16) + ' Share</button>' +
-          '<button class="btn ghost" data-a="delScan" data-n="' + esc(f.name) + '" style="color:var(--danger)">' + svg('trash', 16) + ' Delete</button></div></div>';
+        return '<div class="card line" data-a="openScan" data-n="' + esc(f.name) + '"><div class="avatar idtile">📄</div><div class="grow"><div class="name">' + esc(scanLabel(f.name)) + '</div>' +
+          '<div class="sub">' + (f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB') + ' · PDF</div></div>' +
+          '<button class="icon" data-a="scanMore" data-n="' + esc(f.name) + '">' + svg('more', 22) + '</button></div>';
       }).join('') : '');
   }
   function field(label, value, btns) {
@@ -829,16 +838,14 @@
     var f = '';
     if (web && e.link) f += field('Portal', esc(e.link), '<button class="btn open-btn" data-a="open"' + id + '>Open &amp; fill</button>');
     if (web) f += field('Username', esc(e.username), '<button class="icon" data-a="copyUser"' + id + '>' + svg('copy', 20) + '</button>');
-    if (e.totp) f += field('2FA code', '<span class="totp" data-id="' + esc(e.id) + '" style="font-size:20px;letter-spacing:1px">••• •••</span> <small class="tleft muted"></small>', '<button class="icon" data-a="copyTotp" data-id="' + e.id + '" aria-label="Copy code">' + svg('copy', 20) + '</button>');
+    if (e.totp) f += field('2FA code', '<span class="totp" data-id="' + esc(e.id) + '" style="font-size:20px;letter-spacing:1px">••• •••</span> <small class="tleft muted"></small>', '<button class="icon" data-a="copyTotp" data-id="' + esc(e.id) + '" aria-label="Copy code">' + svg('copy', 20) + '</button>');
     f += field(web ? 'Password' : 'PIN', '••••••••', '<button class="icon" data-a="reveal"' + id + '>' + svg('eye', 20) + '</button><button class="icon" data-a="copySecret"' + id + '>' + svg('copy', 20) + '</button>');
-    return '<div class="card entry" data-id="' + esc(e.id) + '"><div class="head" data-a="toggle"' + id + '>' +
-      avatarHTML(e) + '<div class="grow"><div class="name">' + esc(e.name) + '</div>' +
+    return '<div class="card entry' + (OPEN[e.id] ? ' open' : '') + '" data-id="' + esc(e.id) + '"><div class="head" data-a="toggle"' + id + '>' +
+      avatarHTML(e) + '<div class="grow"><div class="name">' + esc(e.name) + (e.fav ? ' ' + svg('starfill', 13) : '') + '</div>' +
       '<div class="sub">' + (web ? esc(e.username || 'Website') : 'Login PIN') + '</div></div>' +
-      '<button class="icon star' + (e.fav ? ' on' : '') + '" data-a="fav"' + id + ' aria-label="Favourite">' + svg(e.fav ? 'starfill' : 'star', 22) + '</button>' +
-      (web && e.link ? '<button class="icon open" data-a="open"' + id + ' title="Open and fill" aria-label="Open and fill">' + svg('upright', 20) + '</button>' : '') +
       '<button class="icon quick" data-a="copySecret"' + id + ' aria-label="Copy ' + (web ? 'password' : 'PIN') + '">' + svg('copy', 20) + '</button></div>' +
       '<div class="swa" aria-hidden="true"><button tabindex="-1" class="sw-fav" data-a="fav"' + id + '>' + (e.fav ? 'Unstar' : 'Star') + '</button><button tabindex="-1" class="sw-del" data-a="del"' + id + '>Delete</button></div>' +
-      '<div class="more"><div><div class="fields">' + f + '<button class="btn ghost editrow" data-a="edit"' + id + '>' + svg('pencil', 17) + ' Edit</button></div></div></div></div>';
+      '<div class="more"><div><div class="fields">' + f + '<div class="rowacts"><button class="btn ghost" data-a="fav"' + id + '>' + svg(e.fav ? 'starfill' : 'star', 17) + (e.fav ? ' Starred' : ' Star') + '</button><button class="btn ghost" data-a="edit"' + id + '>' + svg('pencil', 17) + ' Edit</button></div></div></div></div></div>';
   }
 
   /* ---------- sheets ---------- */
@@ -865,7 +872,7 @@
     if (overlay.firstChild) slideAway(overlay.firstChild);
     overlay.innerHTML = '';
   }
-  function formState() { return [].map.call(overlay.querySelectorAll('input.in, textarea.in, select.in'), function (el) { return el.value; }).join('\u0001'); }
+  function formState() { return [].map.call(overlay.querySelectorAll('input.in, textarea.in, select.in, #f_secret'), function (el) { return el.id === 'f_secret' && el.value === overlay.dataset.idea ? '' : el.value; }).join('\u0001'); }
   function attemptClose() {
     if (overlay.innerHTML && overlay.dataset.snap !== undefined && overlay.dataset.snap !== formState() && overlay.dataset.warned !== '1') {
       overlay.dataset.warned = '1'; toast('Unsaved changes. Go back again to discard them.');
@@ -899,26 +906,38 @@
   }
   document.addEventListener('touchend', dragEnd); document.addEventListener('touchcancel', dragEnd);
   document.addEventListener('focusin', function (e) {
+    if (e.target.id === 'f_secret' && isIdea()) e.target.select();   // typing replaces the suggestion
     if (e.target.matches && e.target.matches('input,textarea,select')) setTimeout(function () { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
   });
   function entrySheet(e) {
-    var t = e ? e.type : 'WEB';
-    sheet('<h2>' + (e ? 'Edit' : 'Add new') + '</h2>' +
-      '<div class="seg"><button class="chip' + (t === 'WEB' ? ' on' : '') + '" data-a="type" data-t="WEB">Website</button>' +
-      '<button class="chip' + (t === 'BANK' ? ' on' : '') + '" data-a="type" data-t="BANK">Mobile banking</button></div>' +
-      '<input class="in" id="f_name" placeholder="' + (t === 'WEB' ? 'Website / app name' : 'Banking name') + '" value="' + esc(e && e.name) + '">' +
-      '<div id="webOnly" class="' + (t === 'WEB' ? '' : 'hidden') + '">' +
-      '<input class="in" id="f_link" placeholder="Portal link" value="' + esc(e && e.link) + '" autocapitalize="none">' +
-      '<input class="in" id="f_user" placeholder="Username" value="' + esc(e && e.username) + '" autocapitalize="none"></div>' +
-      '<div class="pwrow"><input class="in" id="f_secret" type="password" placeholder="' + (t === 'WEB' ? 'Password' : 'Login PIN') + '" value="' + esc(e && e.secret) + '"' +
-      (t === 'BANK' ? ' inputmode="numeric"' : '') + '><button class="icon" data-a="toggleSecret" title="Show">👁</button></div>' +
-      '<input class="in" id="f_totp" placeholder="2FA secret or otpauth:// link (optional)" value="' + esc(e && e.totp) + '" autocapitalize="none" autocomplete="off">' +
-      '<div id="genBox">' + genPanelHTML(t) + '</div>' + histHTML(e) +
-      '<div class="actions">' + (e ? '<button class="btn danger" data-a="del" data-id="' + esc(e.id) + '">Delete</button>' : '') +
-      '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button></div>');
+    var t = e ? e.type : S.filter === 'BANK' ? 'BANK' : 'WEB', web = t === 'WEB', idea = !e && web ? genPassword(G.len || 16) : '';
+    function lab(id, text) { return '<label class="lbl" for="' + id + '">' + text + '</label>'; }
+    sheet('<div class="shead"><h2>' + (e ? 'Edit' : web ? 'New login' : 'New PIN') + '</h2><button class="closex" data-a="close" aria-label="Close">✕</button></div>' +
+      '<label class="lbl" for="f_name" id="l_name">' + (web ? 'Website or app' : 'Bank name') + '</label><input class="in" id="f_name" value="' + esc(e && e.name) + '">' +
+      '<div class="webonly' + (web ? '' : ' hidden') + '">' + lab('f_user', 'Username or email') + '<input class="in" id="f_user" value="' + esc(e && e.username) + '" autocapitalize="none"></div>' +
+      '<label class="lbl" for="f_secret" id="l_secret">' + (web ? 'Password' : 'Login PIN') + '</label>' +
+      '<div class="pwbox"><input id="f_secret" type="' + (idea ? 'text' : 'password') + '" value="' + esc(e ? e.secret : idea) + '" autocapitalize="none" autocomplete="off" spellcheck="false"' + (web ? '' : ' inputmode="numeric"') + '>' +
+      '<button class="icon" data-a="toggleSecret">' + svg('eye', 20) + '</button><button class="btn" data-a="gen">New one</button></div>' +
+      '<div class="meter"><i id="meterfill"></i></div><div class="pwhint"><span id="strength"></span><span id="ideaHint" class="' + (idea ? '' : 'hidden') + '"> · made for you. Already have one? Tap it and type yours.</span></div>' +
+      '<button class="moreopt' + (e ? ' on' : '') + '" data-a="moreOpt" aria-expanded="' + !!e + '">' + svg('chevron', 16) + (e ? ' More details' : ' More options') + '</button>' +
+      '<div class="morebox' + (e ? ' open' : '') + '" id="moreBox"><div>' +
+      '<div class="seg"><button class="chip' + (web ? ' on' : '') + '" data-a="type" data-t="WEB">Website</button>' +
+      '<button class="chip' + (web ? '' : ' on') + '" data-a="type" data-t="BANK">Mobile banking</button></div>' +
+      '<div class="webonly' + (web ? '' : ' hidden') + '">' + lab('f_link', 'Portal link') + '<input class="in" id="f_link" placeholder="https://…" value="' + esc(e && e.link) + '" autocapitalize="none"></div>' +
+      lab('f_totp', '2FA code (optional)') + '<input class="in" id="f_totp" placeholder="Secret or otpauth:// link" value="' + esc(e && e.totp) + '" autocapitalize="none" autocomplete="off">' +
+      '<div id="genBox">' + genPanelHTML(t) + '</div>' + histHTML(e) + '</div></div>' +
+      '<div class="actions tall"><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button>' +
+      (e ? '<button class="btn danger" data-a="del" data-id="' + esc(e.id) + '">Delete</button>' : '') + '</div>');
     [['f_name', 200], ['f_link', 500], ['f_user', 300], ['f_secret', 500], ['f_totp', 300]].forEach(function (x) { var el = document.getElementById(x[0]); if (el) el.maxLength = x[1]; });   // same limits the app enforces when saving
-    overlay.dataset.type = t; showStrength(); if (!e) focusField('f_name');
+    overlay.dataset.type = t; overlay.dataset.idea = idea; overlay.dataset.snap = formState(); showStrength(); if (!e) focusField('f_name');
   }
+  /* a suggested password: shown in the open, replaced as soon as you type your own */
+  function setIdea(v) {
+    var f = document.getElementById('f_secret'); f.value = v; f.type = v ? 'text' : 'password'; overlay.dataset.idea = v;
+    document.getElementById('ideaHint').classList.toggle('hidden', !v || overlay.dataset.type !== 'WEB'); showStrength();
+  }
+  function isIdea() { var f = document.getElementById('f_secret'); return !!f && !!f.value && f.value === overlay.dataset.idea; }
+  function refreshIdea() { if (isIdea()) A.gen(); }
   function noteSheet(n) {
     sheet('<h2>' + (n ? 'Edit note' : 'New note') + '</h2><input class="in" id="n_title" placeholder="Title" value="' + esc(n && n.title) + '">' +
       '<textarea class="in" id="n_body" rows="10" placeholder="Write something…">' + esc(n && n.body) + '</textarea>' +
@@ -1048,6 +1067,7 @@
     toggle: function (t) {
       var c = t.closest('.entry'); c.classList.toggle('open');
       if (!c.classList.contains('open')) resetReveal(c);
+      var fab = document.querySelector('.fab'); if (fab) fab.classList.toggle('away', c.classList.contains('open'));   // never on top of an opened row's buttons
     },
     edit: function (t) { entrySheet(find(t.dataset.id)); },
     add: function () { if (S.tab === 'ids') cardSheet(null); else if (S.tab === 'notes') noteSheet(null); else if (S.tab === 'dates') { dateSheet(null); N.requestNotifications(); } else entrySheet(null); },
@@ -1055,10 +1075,10 @@
     editNote: function (t) { noteSheet(S.notes.filter(function (n) { return n.id === t.dataset.id; })[0]); },
     saveNote: function (t) {
       var title = val('n_title').trim(), body = val('n_body');
-      if (!title && !body.trim()) return toast('Write something first');
+      if (!title && !body.trim()) return oops('Write something first');
       var id = t.dataset.id || uid(), prev = S.notes.filter(function (x) { return x.id === id; })[0], n = { id: id, title: title, body: body, updated: Date.now(), pin: !!(prev && prev.pin) };
       var i = S.notes.findIndex(function (x) { return x.id === id; }); if (i >= 0) S.notes[i] = n; else S.notes.push(n);
-      N.saveNotes(JSON.stringify(S.notes)); closeOverlay(); renderList();
+      N.saveNotes(JSON.stringify(S.notes)); tick(1); closeOverlay(); renderList();
     },
     delNote: function (t) {
       var before = S.notes.slice(), gone = S.notes.filter(function (n) { return n.id === t.dataset.id; })[0];
@@ -1075,12 +1095,12 @@
     remToggle: function (t) { t.classList.toggle('on'); },
     saveDate: function (t) {
       var title = val('d_title').trim(), day = parseInt(val('d_day'), 10), month = parseInt(val('d_month'), 10), yr = parseInt(val('d_year'), 10);
-      if (!title) return toast('Enter a name');
-      if (!(day >= 1 && day <= 31) || day > new Date(2024, month, 0).getDate()) return toast('Enter a valid day');
+      if (!title) return oops('Enter a name');
+      if (!(day >= 1 && day <= 31) || day > new Date(2024, month, 0).getDate()) return oops('Enter a valid day');
       var remind = [].map.call(overlay.querySelectorAll('#d_rem .chip.on'), function (c) { return parseInt(c.dataset.r, 10); });
       var id = t.dataset.id || uid(), d = { id: id, kind: t.dataset.k, title: title, day: day, month: month, year: yr > 0 ? yr : null, remind: remind };
       var i = S.dates.findIndex(function (x) { return x.id === id; }); if (i >= 0) S.dates[i] = d; else S.dates.push(d);
-      N.saveDates(JSON.stringify(S.dates)); closeOverlay(); renderList();
+      N.saveDates(JSON.stringify(S.dates)); tick(1); closeOverlay(); renderList(); updateBadge();
     },
     delDate: function (t) {
       var before = S.dates.slice(), gone = S.dates.filter(function (d) { return d.id === t.dataset.id; })[0];
@@ -1121,17 +1141,37 @@
       openEditor({ title: 'Edit photo', count: 1, filter: 'original', load: function () { return N.getImage(id); },
         done: function (pages) { if (N.replaceImage(id, pages[0])) { toast('Photo updated'); refreshSlots(); } } });
     },
-    goSettings: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('settings'); },
+    pick: function (t) {   // one choice, shown as a list with a tick on the current one
+      var k = t.dataset.k, c = choices(k);
+      sheet('<div class="asgroup"><div class="ashead why"><b>' + c.t + '</b>' + c.why + '</div>' + c.o.map(function (o) {
+        var on = o[0] === c.now; return '<button class="opt' + (on ? ' on' : '') + '" data-a="setS" data-k="' + k + '" data-v="' + o[0] + '" aria-pressed="' + on + '">' + o[1] + (on ? svg('check', 20) : '') + '</button>'; }).join('') +
+        (k === 'theme' ? '<div class="swrow">' + ACCENTS.map(function (c, j) { return '<button class="swatch' + ((S.info.accent || 0) === j ? ' on' : '') + '" style="background:' + c + '" data-a="setS" data-k="accent" data-v="' + j + '" aria-label="Accent colour ' + (j + 1) + '"></button>'; }).join('') + '</div>' : '') +
+        '</div><div class="asgroup"><button data-a="close"><b>Cancel</b></button></div>');
+      overlay.querySelector('.sheet').classList.add('actionsheet');
+    },
+    tune: function () { S.tune = !S.tune; showTune(); },
+    moreOpt: function (t) { var on = document.getElementById('moreBox').classList.toggle('open'); t.setAttribute('aria-expanded', on); t.classList.toggle('on', on); },
+    scanMore: function (t) {
+      var n = ' data-n="' + esc(t.dataset.n) + '"';
+      sheet('<div class="asgroup"><div class="ashead">' + esc(scanLabel(t.dataset.n)) + '</div><button data-a="renameScan"' + n + '>Rename…</button><button data-a="shareScan"' + n + '>Share</button>' +
+        '<button class="destructive" data-a="askDelScan"' + n + '>Delete…</button></div><div class="asgroup"><button data-a="close"><b>Cancel</b></button></div>');
+      overlay.querySelector('.sheet').classList.add('actionsheet');
+    },
+    askDelScan: function (t) {   // scans do not go to Recently deleted, so always ask
+      sheet('<div class="asgroup"><div class="ashead why"><b>Delete this scan?</b>' + esc(scanLabel(t.dataset.n)) + ' will be removed from this phone. This cannot be undone.</div>' +
+        '<button class="destructive" data-a="delScan" data-n="' + esc(t.dataset.n) + '">Delete scan</button></div><div class="asgroup"><button data-a="close"><b>Keep it</b></button></div>');
+      overlay.querySelector('.sheet').classList.add('actionsheet');
+    },
     setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); var sv = parseInt(t.dataset.v, 10), sk = { auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent', secure: 'secure', widget_names: 'widgetNames', text_zoom: 'textZoom', remind_hour: 'remindHour', haptics: 'haptics' }[t.dataset.k];
       S.info[sk] = (sk === 'secure' || sk === 'widgetNames' || sk === 'haptics') ? sv === 1 : sv; applyTheme();
       if (t.classList.contains('switch')) { t.classList.toggle('on', sv === 1); t.setAttribute('aria-checked', sv === 1 ? 'true' : 'false'); t.dataset.v = sv === 1 ? 0 : 1; }
-      else [].forEach.call(t.parentNode.querySelectorAll('[data-k=' + t.dataset.k + ']'), function (b) { b.classList.toggle('on', b === t); });
+      else if (S.screen === 'vault' && S.tab === 'settings') renderList();   // shows the new value; the page stays where it is
     },
     lockNow: function () { N.lockNow(); },
     importPick: function () { N.pickImportFile(); },
     importGo: function () {
       var rows = S.importRows || []; rows.forEach(function (e) { N.upsert(JSON.stringify(e)); });
-      S.importRows = null; loadEntries(); closeOverlay(); toast('Imported ' + rows.length + ' logins'); go('settings');
+      S.importRows = null; loadEntries(); closeOverlay(); toast('Imported ' + rows.length + ' logins'); S.tab = 'settings'; go('vault');
     },
     goTrash: function () { go('trash'); },
     goLog: function () { go('log'); },
@@ -1193,16 +1233,15 @@
     gopt: function (t) {
       var o = t.dataset.o, on = Object.keys(CLS).filter(function (k) { return G[k]; });
       if (G[o] && on.length === 1) return toast('Keep at least one character type');
-      G[o] = !G[o]; t.classList.toggle('on', G[o]);
+      G[o] = !G[o]; t.classList.toggle('on', G[o]); t.setAttribute('aria-pressed', G[o] ? 'true' : 'false'); refreshIdea();
     },
     pinlen: function (t) {
       G.pinLen = parseInt(t.dataset.l, 10);
-      overlay.querySelectorAll('[data-a=pinlen]').forEach(function (c) { c.classList.toggle('on', c === t); });
+      overlay.querySelectorAll('[data-a=pinlen]').forEach(function (c) { c.classList.toggle('on', c === t); }); refreshIdea();
     },
     gen: function () {
-      var type = overlay.dataset.type, f = document.getElementById('f_secret');
-      f.value = type === 'BANK' ? genPin(G.pinLen) : genPassword(parseInt(val('g_len'), 10) || 16);
-      f.type = 'text'; showStrength();   // show it so you can see what was generated
+      var type = overlay.dataset.type;
+      setIdea(type === 'BANK' ? genPin(G.pinLen) : genPassword(parseInt(val('g_len'), 10) || 16));   // shown, so you can see what was generated
     },
     viewCard: function (t) { viewSheet(S.cards.filter(function (c) { return c.id === t.dataset.id; })[0]); },
     editCard: function (t) { var c = S.cards.filter(function (x) { return x.id === t.dataset.id; })[0]; closeOverlay(); cardSheet(c); },
@@ -1220,12 +1259,12 @@
     },
     saveCard: function () {
       var title = val('c_title').trim();
-      if (!title) return toast('Enter a name');
-      if (!draft.front && !draft.back && !val('c_number').trim()) return toast('Add a photo or an ID number');
+      if (!title) return oops('Enter a name');
+      if (!draft.front && !draft.back && !val('c_number').trim()) return oops('Add a photo or an ID number');
       var c = { id: draft.id || uid(), kind: val('c_kind'), title: title, number: val('c_number').trim(), note: val('c_note').trim(), front: draft.front, back: draft.back, expiry: val('c_expiry') };
       ['front', 'back'].forEach(function (s) { if (draft.orig[s] && draft.orig[s] !== draft[s]) N.deleteImage(draft.orig[s]); });   // replaced or removed photos
       var i = S.cards.findIndex(function (x) { return x.id === c.id; }); if (i >= 0) S.cards[i] = c; else S.cards.push(c);
-      N.saveCards(JSON.stringify(S.cards)); draft.added = []; draft = null; closeOverlay(); renderList();
+      N.saveCards(JSON.stringify(S.cards)); draft.added = []; draft = null; tick(1); closeOverlay(); renderList();
     },
     delCard: function (t) {
       if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Tap again to delete'; return; }
@@ -1244,8 +1283,7 @@
     qrClear: function () { S.qr = null; renderList(); },
     shareScan: function (t) { N.shareScan(t.dataset.n); },
     delScan: function (t) {
-      if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Sure?'; return; }
-      N.deleteScan(t.dataset.n); renderList();
+      tick(2); N.deleteScan(t.dataset.n); renderList(); toast('Scan deleted');
     },
     copyUser: function (t) { var e = find(t.dataset.id); if (!e) return; N.copy('Username', e.username || '', false); ticked(t); },
     copySecret: function (t) { var e = find(t.dataset.id); if (!e) return; N.copy(e.type === 'WEB' ? 'Password' : 'PIN', e.secret, true); ticked(t); },
@@ -1261,25 +1299,26 @@
     filter: function (t) { S.filter = t.dataset.f; S.pages = 1; renderList(); },
     goBackup: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); go('backup'); },
     checkUpd: function () { var m = document.getElementById('menuBox'); if (m) m.remove(); N.checkUpdates(true); },
-    back: function () { refreshInfo(); go('vault'); },
+    back: function () { refreshInfo(); go('vault'); if (S.backY) window.scrollTo(0, S.backY); S.backY = 0; },   // return to the same place on the page
     chooseFolder: function () { N.chooseFolder(); },
     backupNow: function () { if (!S.info.folderName) return toast('Choose a backup folder first'); if (S.info.backupPw) { toast('Encrypting backup…'); N.backupNow(''); } else pwSheet(true, 'backup'); },
     changePw: function () { pwSheet(true, 'setpw'); },
     type: function (t) {
       var type = t.dataset.t; overlay.dataset.type = type;
       overlay.querySelectorAll('.seg .chip').forEach(function (c) { c.classList.toggle('on', c === t); });
-      document.getElementById('webOnly').classList.toggle('hidden', type !== 'WEB');
-      document.getElementById('f_name').placeholder = type === 'WEB' ? 'Website / app name' : 'Banking name';
-      var s = document.getElementById('f_secret'); s.placeholder = type === 'WEB' ? 'Password' : 'Login PIN';
+      [].forEach.call(overlay.querySelectorAll('.webonly'), function (w) { w.classList.toggle('hidden', type !== 'WEB'); });
+      document.getElementById('l_name').textContent = type === 'WEB' ? 'Website or app' : 'Bank name'; document.getElementById('l_secret').textContent = type === 'WEB' ? 'Password' : 'Login PIN';
+      var s = document.getElementById('f_secret'), fresh = !overlay.querySelector('[data-a=save]').dataset.id;
+      if (fresh) { overlay.querySelector('h2').textContent = type === 'WEB' ? 'New login' : 'New PIN'; if (!s.value || isIdea()) setIdea(type === 'WEB' ? genPassword(G.len || 16) : ''); }   // your bank gives you the PIN, so none is suggested
       s.inputMode = type === 'BANK' ? 'numeric' : 'text';
       document.getElementById('genBox').innerHTML = genPanelHTML(type); showStrength();
       var save = overlay.querySelector('[data-a=save]'); if (save) save.dataset.t = type;
     },
     save: function (t) {
       var type = t.dataset.t, name = val('f_name').trim(), secret = val('f_secret');
-      if (!name || !secret) return toast('Name and ' + (type === 'WEB' ? 'password' : 'PIN') + ' are required');
+      if (!name || !secret) return oops('Name and ' + (type === 'WEB' ? 'password' : 'PIN') + ' are required');
       var tsec = totpSecret(val('f_totp'));
-      if (tsec && !b32(tsec).length) return toast('That 2FA secret does not look right');
+      if (tsec && !b32(tsec).length) return oops('That 2FA secret does not look right');
       var old = t.dataset.id ? find(t.dataset.id) : null, keep = S.info.historyKeep == null ? 5 : S.info.historyKeep;
       var hist = old && old.history ? old.history.slice() : [];
       if (old && old.secret !== secret) hist.unshift({ s: old.secret, t: Date.now() });   // remember the password being replaced
@@ -1290,7 +1329,7 @@
         changed: (old && old.secret === secret && old.changed) ? old.changed : Date.now(),
         link: type === 'WEB' ? val('f_link').trim() : '', username: type === 'WEB' ? val('f_user').trim() : ''
       };
-      N.upsert(JSON.stringify(e)); loadEntries(); closeOverlay(); renderList();
+      N.upsert(JSON.stringify(e)); loadEntries(); tick(1); closeOverlay(); renderList();
     },
     del: function (t) {
       var gone = find(t.dataset.id); if (!gone) return closeOverlay();
@@ -1360,8 +1399,8 @@
   var QT = 0;
   document.addEventListener('input', function (ev) {
     if (ev.target.id === 'q') { S.q = ev.target.value; S.pages = 1; document.getElementById('clr').classList.toggle('hidden', !S.q); clearTimeout(QT); if (S.entries.length > 2000) QT = setTimeout(renderList, 160); else renderList(); }
-    if (ev.target.id === 'g_len') { G.len = parseInt(ev.target.value, 10); document.getElementById('g_len_v').textContent = ev.target.value; }
-    if (ev.target.id === 'f_secret') showStrength();
+    if (ev.target.id === 'g_len') { G.len = parseInt(ev.target.value, 10); document.getElementById('g_len_v').textContent = ev.target.value; refreshIdea(); }
+    if (ev.target.id === 'f_secret') { document.getElementById('ideaHint').classList.add('hidden'); showStrength(); }
     if (ev.target.id === 'pw1' && document.getElementById('pwMeter')) {
       var pv = ev.target.value, ok = backupPwOk(pv), mt = document.getElementById('pwMeter'), ht = document.getElementById('pwHint');
       var weak = ok && strengthText(pv, 'WEB') === 'Weak';
@@ -1419,7 +1458,7 @@
       if (E) { A.edCancel(); return true; }
       if (overlay.innerHTML) { attemptClose(); return true; }
       var m = document.getElementById('menuBox'); if (m) { m.remove(); return true; }
-      if (S.screen === 'backup' || S.screen === 'security' || S.screen === 'settings' || S.screen === 'trash' || S.screen === 'log' || S.screen === 'emergency') { A.back(); return true; }
+      if (S.screen === 'backup' || S.screen === 'security' || S.screen === 'trash' || S.screen === 'log' || S.screen === 'emergency') { A.back(); return true; }
       if (S.screen === 'vault') {
         // step out one level at a time: search -> filter -> other tab -> Vault tab -> (press again to exit)
         if (S.q) { S.q = ''; renderList(); var si = document.getElementById('q'); if (si) si.value = ''; var cl = document.getElementById('clr'); if (cl) cl.classList.add('hidden'); return true; }

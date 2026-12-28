@@ -20,7 +20,7 @@ exports.cases = [
   { name: 'large title collapses into a glass title bar when scrolling', run: async (browser, h, assert) => {
     const { page: p } = await h.open(browser);
     await p.evaluate(() => document.querySelector('nav [data-t=settings]').click());
-    await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); await p.waitForTimeout(500);
+    await p.waitForTimeout(500);
     assert.ok(!(await p.evaluate(() => document.getElementById('minibar').classList.contains('on'))));
     await p.evaluate(() => window.scrollTo({ top: 400, behavior: 'instant' })); await p.waitForTimeout(300);
     assert.ok(await p.evaluate(() => document.getElementById('minibar').classList.contains('on')));
@@ -31,21 +31,22 @@ exports.cases = [
   { name: 'vibration switch is offered and applied', run: async (browser, h, assert) => {
     const { page: p } = await h.open(browser);
     await p.evaluate(() => document.querySelector('nav [data-t=settings]').click());
-    await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); await p.waitForTimeout(400);
+    await p.waitForTimeout(400);
     assert.strictEqual(await p.getAttribute('[data-k=haptics]', 'aria-checked'), 'true');
     await p.click('[data-k=haptics]'); await p.waitForTimeout(200);
     assert.strictEqual(await p.getAttribute('[data-k=haptics]', 'aria-checked'), 'false');
     await p.evaluate(() => { window.__st.calls.length = 0; });
-    await p.evaluate(() => document.querySelector('[data-a=back]').click()); await p.waitForTimeout(300);
     await p.click('nav [data-t=notes]'); await p.waitForTimeout(200);
     assert.ok(!(await p.evaluate(() => window.__st.calls)).includes('N.haptic'), 'no tick when vibration is off'); await p.close();
   } },
-  { name: 'settings headings get tinted icon tiles and 3-way choices become segmented controls', run: async (browser, h, assert) => {
+  { name: 'settings rows have tinted tiles and show the current choice; a choice opens as a list with a tick', run: async (browser, h, assert) => {
     const { page: p } = await h.open(browser);
     await p.evaluate(() => document.querySelector('nav [data-t=settings]').click());
-    await p.evaluate(() => document.querySelector('[data-a=goSettings]').click()); await p.waitForTimeout(400);
-    assert.ok((await p.$$('.card h3 .tile')).length >= 5);
-    assert.ok(await p.$('.chips.segc [data-k=theme]'), 'theme is a segmented control'); await p.close();
+    await p.waitForTimeout(400);
+    assert.ok((await p.$$('.setrow .tile')).length >= 12); assert.strictEqual(await p.textContent('[data-a=pick][data-k=theme] em'), 'Auto');
+    await p.click('[data-a=pick][data-k=theme]'); assert.strictEqual((await p.textContent('.actionsheet .opt.on')).trim(), 'Auto'); assert.strictEqual((await p.$$('.actionsheet .swatch')).length, 5);
+    await p.waitForTimeout(500); await p.click('.opt[data-v="2"]'); await p.waitForTimeout(300);
+    assert.strictEqual(await p.textContent('[data-a=pick][data-k=theme] em'), 'Dark'); assert.strictEqual(await p.evaluate(() => document.documentElement.dataset.mode), 'dark'); await p.close();
   } },
   { name: 'search shows Cancel while focused and Cancel clears it', run: async (browser, h, assert) => {
     const { page: p } = await h.open(browser);

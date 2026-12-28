@@ -8,14 +8,12 @@ const many = n => Array.from({ length: n }, (_, i) => ({ id: 'e' + i, type: 'WEB
 exports.cases = [
   { name: 'changing a setting keeps the scroll position and updates in place', run: async (browser, h, assert) => {
     const { page: p, errors } = await h.open(browser);
-    await p.click('nav [data-t=settings]'); await p.click('[data-a=goSettings]'); await p.waitForTimeout(500);
-    await p.evaluate(() => { document.querySelector('[data-k=remind_hour]').scrollIntoView({ block: 'center' }); document.querySelector('.screen').dataset.mark = '1'; });
+    await p.click('nav [data-t=settings]'); await p.waitForTimeout(500);
+    await p.evaluate(() => { document.querySelector('[data-k=clip_s]').scrollIntoView({ block: 'center' }); document.querySelector('.screen').dataset.mark = '1'; });
     const y = await p.evaluate(() => scrollY); assert.ok(y > 100, 'scrolled down');
-    await p.click('[data-k=remind_hour][data-v="7"]'); await p.waitForTimeout(200);
+    await p.click('[data-k=clip_s]'); await p.waitForTimeout(500); await p.click('.opt[data-v="30"]'); await p.waitForTimeout(300);
     assert.ok(Math.abs(await p.evaluate(() => scrollY) - y) < 3, 'page must not jump'); assert.ok(await p.$('.screen[data-mark]'), 'screen is not rebuilt');
-    assert.deepStrictEqual(await p.$$eval('[data-k=remind_hour].on', n => n.map(x => x.dataset.v)), ['7']);
-    await p.evaluate(() => { document.querySelector('[data-a=back]').click(); }); assert.strictEqual(await p.evaluate(() => scrollY), 0, 'a new screen starts at the top at once, without a visible glide');
-    await p.click('[data-a=goSettings]'); await p.waitForTimeout(500);
+    assert.strictEqual(await p.textContent('[data-a=pick][data-k=clip_s] em'), '30 s');
     const sw = '[data-k=secure]'; const seen = [];
     for (let i = 0; i < 2; i++) { await p.click(sw); seen.push(await p.getAttribute(sw, 'aria-checked')); }
     assert.deepStrictEqual(seen, ['true', 'false'], 'switch goes on and off again'); assert.deepStrictEqual(errors, []); await p.close();
@@ -52,7 +50,7 @@ exports.cases = [
     let n = await names(); assert.strictEqual(n.length, 150); assert.deepStrictEqual(n, n.slice().sort()); assert.strictEqual(new Set(n).size, 150);
     assert.ok(/50 left/.test(await p.textContent('.more-rows')));
     await p.click('.more-rows'); await p.waitForTimeout(1200); n = await names(); assert.strictEqual(n.length, 200); assert.strictEqual(new Set(n).size, 200);
-    await p.click('[data-a=toggleSort]'); await p.fill('#q', 'Site 0199'); await p.waitForTimeout(1200); assert.deepStrictEqual(await names(), ['Site 0199'], 'old rows must not be added to search results');
+    await p.evaluate(() => document.querySelector('[data-a=toggleSort]').click()); await p.fill('#q', 'Site 0199'); await p.waitForTimeout(1200); assert.deepStrictEqual(await names(), ['Site 0199'], 'old rows must not be added to search results');
     assert.deepStrictEqual(errors, []); await p.close();
   } },
   { name: 'rows glide to their new place after a delete; the security count stays right', run: async (browser, h, assert) => {
