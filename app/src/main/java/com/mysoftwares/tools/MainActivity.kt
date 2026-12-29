@@ -423,12 +423,12 @@ class MainActivity : FragmentActivity() {
         try { block() } catch (e: Exception) { AppLog.add(this, "bridge", e.stackTraceToString()); toast("Something went wrong: ${e.message}") }
     }
 
-    private fun readStore(store: Vault, what: String): String = if (!unlocked) "[]" else try { store.loadText() ?: "[]" } catch (e: Exception) {
+    private fun readStore(store: Vault, what: String): String = try { store.loadText() ?: "[]" } catch (e: Exception) {
         AppLog.add(this, "storage", "$what: $e"); toast("Your $what could not be read. Restore them from a backup."); "[]"
     }
 
     private inner class Bridge {
-        @JavascriptInterface fun cards(): String = readStore(cardsStore, "IDs")
+        @JavascriptInterface fun cards(): String = if (!unlocked) "[]" else readStore(cardsStore, "IDs")
         @JavascriptInterface fun saveCards(json: String) = safe { if (unlocked && !vaultBroken) cardsStore.saveText(JSONArray(json).toString()) }
 
         /** source = "camera" or "gallery"; the result arrives as an "image" event for this slot. */
@@ -476,9 +476,9 @@ class MainActivity : FragmentActivity() {
             }
         }
 
-        @JavascriptInterface fun notes(): String = readStore(notesStore, "notes")
+        @JavascriptInterface fun notes(): String = if (!unlocked) "[]" else readStore(notesStore, "notes")
         @JavascriptInterface fun saveNotes(json: String) = safe { if (unlocked && !vaultBroken) notesStore.saveText(JSONArray(json).toString()) }
-        @JavascriptInterface fun dates(): String = readStore(datesStore, "dates")
+        @JavascriptInterface fun dates(): String = if (!unlocked) "[]" else readStore(datesStore, "dates")
         @JavascriptInterface fun saveDates(json: String) = safe { if (unlocked && !vaultBroken) { datesStore.saveText(JSONArray(json).toString()); DatesWidget.refresh(this@MainActivity) } }
         @JavascriptInterface fun trash(): String = if (!unlocked) "[]" else try { trashStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
         @JavascriptInterface fun saveTrash(json: String) = safe { if (unlocked && !vaultBroken && json.length < 3_000_000) trashStore.saveText(JSONArray(json).toString()) }

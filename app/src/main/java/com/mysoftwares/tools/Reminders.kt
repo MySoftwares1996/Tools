@@ -84,7 +84,7 @@ object Reminders {
             val whenText = if (daysAgo > 0) "Missed: it was ${ReminderMath.daysAgoText(daysAgo)}" else when (delta) { 0 -> "Today"; 1 -> "Tomorrow"; else -> "In $delta days" }
             val emoji = if (o.optString("kind") == "birthday") "🎂" else "⭐"
             val year = o.optInt("year", 0)
-            val age = if (year > 0) " · turns ${occ.year - year}" else ""
+            val age = if (year > 0) " · ${if (daysAgo > 0) "turned" else "turns"} ${occ.year - year}" else ""
             val n = NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_fg)
                 .setContentTitle("$emoji ${o.getString("title")}")

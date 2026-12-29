@@ -431,7 +431,7 @@
   function trashHTML() {
     var t = trashLoad(), KL = { entry: '🔐 Login', note: '📝 Note', date: '🎂 Date' };
     return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
-      '<h1 style="font-size:30px;margin-top:12px">Recently deleted</h1><p class="muted">Kept for 30 days, then removed for good.</p>' +
+      '<h1 class="ptitle">Recently deleted</h1><p class="muted">Kept for 30 days, then removed for good.</p>' +
       (t.length ? t.map(function (x) {
         var name = x.k === 'entry' ? x.d.name : x.k === 'note' ? (x.d.title || 'Untitled') : x.d.title, days = Math.floor((Date.now() - x.at) / 86400000);
         return '<div class="card scanrow"><div class="head"><div class="grow"><div class="name" style="font-size:16px">' + esc(name) + '</div><div class="sub">' + KL[x.k] + ' · deleted ' + (days ? days + ' days ago' : 'today') + '</div></div></div>' +
@@ -442,14 +442,14 @@
   function logHTML() {
     var t = N.logText();
     return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
-      '<h1 style="font-size:30px;margin-top:12px">Error log</h1><p class="muted">Technical messages only, never passwords. Share it if something keeps going wrong.</p>' +
+      '<h1 class="ptitle">Error log</h1><p class="muted">Technical messages only, never passwords. Share it if something keeps going wrong.</p>' +
       (t ? '<pre class="logbox">' + esc(t) + '</pre><div class="btnrow"><button class="btn ghost" data-a="logShare">⤴ Share</button><button class="btn ghost" data-a="logClear" style="color:var(--danger)">Clear</button></div>' :
         empty('🎉', 'No errors recorded', 'Everything has been running fine.'));
   }
   /* ---------- emergency sheet ---------- */
   function emergencyHTML() {
     return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
-      '<h1 style="font-size:30px;margin-top:12px">Emergency sheet</h1><p class="muted">Make a short summary for a trusted family member. Choose what to include, then share it.</p>' +
+      '<h1 class="ptitle">Emergency sheet</h1><p class="muted">Make a short summary for a trusted family member. Choose what to include, then share it.</p>' +
       '<textarea class="in" id="em_note" rows="4" placeholder="Contacts and instructions, e.g. who to call, where documents are kept"></textarea>' +
       '<div class="gh">Accounts to list</div><div class="chips wrap" id="em_list">' +
       S.entries.slice().sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; }).map(function (e) {
@@ -475,11 +475,11 @@
   function securityHTML() {
     var a = audit(), ok = a.bad === 0;
     function row(e, note) {
-      return '<div class="card entry sec" data-a="fixEntry" data-id="' + esc(e.id) + '"><div class="head"><div class="avatar">' + (e.type === 'WEB' ? '🌐' : '🏦') + '</div>' +
+      return '<div class="card entry sec" data-a="fixEntry" data-id="' + esc(e.id) + '"><div class="head">' + avatarHTML(e) +
         '<div class="grow"><div class="name">' + esc(e.name) + '</div><div class="sub">' + esc(note) + '</div></div><div class="muted">›</div></div></div>';
     }
     var h = '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
-      '<h1 style="font-size:30px;margin-top:12px">Security check</h1>' +
+      '<h1 class="ptitle">Security check</h1>' +
       '<div class="card scorecard"><div class="score ' + (ok ? 'good' : a.score >= 60 ? 'mid' : 'low') + '">' + a.score + '%</div>' +
       '<div><div class="name">' + (ok ? 'All good' : a.bad + ' of ' + a.total + ' need attention') + '</div>' +
       '<div class="sub" style="white-space:normal">' + (a.total ? 'Checked on this phone only. Nothing is sent anywhere.' : 'Add some logins and PINs first.') + '</div></div></div>';
@@ -611,11 +611,15 @@
         return '<button class="' + (S.tab === n[0] ? 'on' : '') + '" data-a="tab" data-t="' + n[0] + '" aria-label="' + n[2] + '"' + (S.tab === n[0] ? ' aria-current="page"' : '') + '><span>' + n[1] + '</span><em>' + n[2] + '</em></button>';
       }).join('') + '</nav>';
   }
+  function backupCounts() {
+    var c = [[S.entries.length, 'login'], [S.notes.length, 'note'], [S.dates.length, 'date'], [S.cards.length, 'ID']];
+    return c.filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1] + (x[0] === 1 ? '' : 's'); }).join(' · ') || 'Nothing saved yet';
+  }
   function backupHTML() {
     var i = S.info, last = i.lastBackup ? '\nLast backup: ' + new Date(i.lastBackup).toLocaleString() : '';
     return '<div style="margin-bottom:8px"><button class="btn ghost" data-a="back" style="padding:10px 18px">‹ Back</button></div>' +
-      '<h1 style="font-size:34px;margin-top:16px">Backup &amp; restore</h1>' +
-      '<p class="muted" style="font-size:18px;margin:10px 0 24px">' + S.entries.length + ' saved item' + (S.entries.length === 1 ? '' : 's') + '</p>' +
+      '<h1 class="ptitle">Backup &amp; restore</h1>' +
+      '<p class="muted psub">' + backupCounts() + '</p>' +
       bigCard('📁', 'Backup folder', (i.folderName ? 'Saving to: ' + esc(i.folderName) : 'No folder chosen yet.') +
         '\nTap to choose. In the picker open the ☰ menu, select Google Drive, then pick or create a folder.', 'chooseFolder') +
       (typeof N.setBackupPassword === 'function' ? bigCard('🔑', i.backupPw ? 'Backup password' : 'Set backup password', i.backupPw ? 'Saved on this phone and used for every backup, including the automatic one.\nTap to change it. Backups you already made keep the password they were made with.' : 'Choose one password for all your backups. It is saved on this phone, so you are not asked each time.', 'changePw') : '') +
@@ -626,10 +630,10 @@
   function autoCard(i) {
     var last = i.lastAuto ? '\nLast auto-backup: ' + new Date(i.lastAuto).toLocaleString() : '';
     var fail = i.lastAutoMsg && i.lastAutoMsg !== 'OK' ? '\n⚠ Last problem: ' + i.lastAutoMsg : '';
-    if (!i.folderName) return '<div class="card"><h3 style="margin:0 0 6px;font-weight:500">🕑 Auto-backup</h3><p class="muted" style="margin:0">Choose a backup folder first, then you can schedule backups.</p></div>';
+    if (!i.folderName) return '<div class="card big"><h3>🕑 Auto-backup</h3><p>Choose a backup folder first, then you can schedule backups.</p></div>';
     if (!i.autoOn) return bigCard('🕑', 'Auto-backup', 'Back up by itself on a schedule, to the folder above. It uses your backup password.', 'autoOn');
     var d = i.autoDays || 1;
-    return '<div class="card"><h3 style="margin:0 0 6px;font-weight:500">🕑 Auto-backup is on</h3><p class="muted" style="margin:0;white-space:pre-line">Runs about 2:30 at night when on Wi-Fi or data. Needs the phone to be on.' + esc(last) + esc(fail) + '</p>' +
+    return '<div class="card big"><h3>🕑 Auto-backup is on</h3><p>Runs about 2:30 at night when on Wi-Fi or data. Needs the phone to be on.' + esc(last) + esc(fail) + '</p>' +
       '<div class="chips" style="margin-top:12px"><button class="chip' + (d === 1 ? ' on' : '') + '" data-a="autoDays" data-d="1">Every night</button>' +
       '<button class="chip' + (d === 7 ? ' on' : '') + '" data-a="autoDays" data-d="7">Every week</button></div>' +
       '<div class="actions" style="justify-content:flex-start"><button class="btn danger" data-a="autoOff">Turn off</button></div></div>';
@@ -913,6 +917,7 @@
     if (overlay.contains(d.el)) { d.el.style.transition = 'transform .45s var(--ease)'; d.el.style.transform = ''; }
   }
   document.addEventListener('touchend', dragEnd); document.addEventListener('touchcancel', dragEnd);
+  document.addEventListener('input', function (e) { if (e.target.id === 'c_expiry') e.target.parentNode.classList.toggle('has', !!e.target.value); });
   document.addEventListener('focusin', function (e) {
     if (e.target.id === 'f_secret' && isIdea()) e.target.select();   // typing replaces the suggestion
     if (e.target.matches && e.target.matches('input,textarea,select')) setTimeout(function () { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
@@ -995,7 +1000,7 @@
       return '<div class="slot"><small class="muted">' + s[1] + '</small>' + (id ?
         '<img data-img="' + esc(id) + '" alt=""><div class="genrow" style="justify-content:flex-start"><button class="btn ghost" data-a="filterImg" data-s="' + s[0] + '">✂ Crop / filter</button>' +
         '<button class="btn ghost" data-a="rmImg" data-s="' + s[0] + '">Remove</button></div>' :
-        '<div class="genrow wrapb" style="justify-content:flex-start"><button class="btn" data-a="scanId" data-s="' + s[0] + '">📄 Scan (auto-crop)</button>' +
+        '<div class="srcs"><button class="btn" data-a="scanId" data-s="' + s[0] + '">📄 Scan (auto-crop)</button>' +
         '<button class="btn ghost" data-a="pickImg" data-s="' + s[0] + '" data-src="camera">📷 Camera</button>' +
         '<button class="btn ghost" data-a="pickImg" data-s="' + s[0] + '" data-src="gallery">🖼 Gallery</button></div>') + '</div>';
     }).join('');
@@ -1008,7 +1013,7 @@
       return '<button class="chip' + (kind === k ? ' on' : '') + '" data-a="kindPick" data-k="' + k + '">' + KINDS[k][0] + ' ' + KINDS[k][1] + '</button>'; }).join('') + '</div>' +
       '<input class="in" id="c_title" placeholder="Name (e.g. My Aadhaar)" value="' + esc(c && c.title) + '">' +
       '<input class="in" id="c_number" placeholder="ID number (optional)" value="' + esc(c && c.number) + '" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false">' +
-      '<label class="muted" style="font-size:13px;margin:4px 6px 2px;display:block">Expiry date (optional, you get reminders)</label><input class="in" id="c_expiry" type="date" value="' + esc(c && c.expiry) + '">' +
+      '<label class="lbl" for="c_expiry">Expiry date (optional, you get reminders)</label><div class="datein' + (c && c.expiry ? ' has' : '') + '"><input class="in" id="c_expiry" type="date" value="' + esc(c && c.expiry) + '"><span>Choose a date</span>' + svg('dates', 20) + '</div>' +
       '<div id="slots"></div>' +
       '<input class="in" id="c_note" placeholder="Note (optional)" value="' + esc(c && c.note) + '">' +
       (c ? endRow('delCard', c.id, 'Delete') : '') + '<div class="actions tall"><button class="btn" data-a="saveCard">Save</button></div>');
