@@ -621,7 +621,7 @@
       '<h1 class="ptitle">Backup &amp; restore</h1>' +
       '<p class="muted psub">' + backupCounts() + '</p>' +
       bigCard('📁', 'Backup folder', (i.folderName ? 'Saving to: ' + esc(i.folderName) : 'No folder chosen yet.') +
-        '\nTap to choose. In the picker open the ☰ menu, select Google Drive, then pick or create a folder.', 'chooseFolder') +
+        (i.folderName ? '\nTap to use another folder.' : '\nTap to choose. In the picker open the ☰ menu, select Google Drive, then pick or create a folder.'), 'chooseFolder') +
       (typeof N.setBackupPassword === 'function' ? bigCard('🔑', i.backupPw ? 'Backup password' : 'Set backup password', i.backupPw ? 'Saved on this phone and used for every backup, including the automatic one.\nTap to change it. Backups you already made keep the password they were made with.' : 'Choose one password for all your backups. It is saved on this phone, so you are not asked each time.', 'changePw') : '') +
       bigCard('☁️', 'Back up now', (i.folderName ? 'Saves an encrypted file named Tools-Backup_date_time.tlb into that folder (the newest 10 are kept).' : 'Choose a folder first.') + esc(last), 'backupNow') +
       autoCard(i) +
@@ -724,7 +724,8 @@
     var first = Math.max(FIRST_ROWS, CAP - 150);   // draw one screenful now, the rest in small batches once the motion has finished
     clearTimeout(REST); if (shown.length > first) REST = setTimeout(addRows, 420, shown.slice(first, CAP), more);
     document.getElementById('list').innerHTML = shown.length ? shown.slice(0, first).map(cardHTML).join('') + (shown.length > first ? '' : more) :
-      ((S.q || S.filter !== 'all') && S.entries.length ? empty('🔍', 'No matches', 'Try a different word or filter') : empty('🔐', 'Nothing here yet', 'Tap + to save a login or PIN'));
+      (S.info.broken ? empty('🛟', 'Your logins could not be read', 'The file on this phone is damaged. Nothing was overwritten. Restore your latest backup to get everything back.') + '<div class="center"><button class="btn" data-a="restorePick">Restore from backup</button></div>' :
+      (S.q || S.filter !== 'all') && S.entries.length ? empty('🔍', 'No matches', 'Try a different word or filter') : empty('🔐', 'Nothing here yet', 'Tap + to save a login or PIN'));
   }
   function empty(emoji, t1, t2) {
     return '<div class="empty"><div class="big-emoji">' + emoji + '</div><p style="font-size:20px;margin:12px 0 4px">' + t1 + '</p><p class="muted" style="margin:0">' + t2 + '</p></div>';
@@ -1102,7 +1103,9 @@
       var fab = document.querySelector('.fab'); if (fab) fab.classList.toggle('away', c.classList.contains('open'));   // never on top of an opened row's buttons
     },
     edit: function (t) { entrySheet(find(t.dataset.id)); },
-    add: function () { if (S.tab === 'ids') cardSheet(null); else if (S.tab === 'notes') noteSheet(null); else if (S.tab === 'dates') dateSheet(null); else entrySheet(null); },
+    add: function () {
+      if (S.info.broken) return toast('Restore a backup first, then you can add new things');
+      if (S.tab === 'ids') cardSheet(null); else if (S.tab === 'notes') noteSheet(null); else if (S.tab === 'dates') dateSheet(null); else entrySheet(null); },
     tab: function (t) { S.tab = t.dataset.t; S.q = ''; S.pages = 1; go('vault'); },
     editNote: function (t) { noteSheet(S.notes.filter(function (n) { return n.id === t.dataset.id; })[0]); },
     saveNote: function (t) {

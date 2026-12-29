@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased (UI v31)
+## Unreleased: UI v40 and app changes for build-30 (work in progress, found by testing on an Android emulator)
+- **Safer storage (needs build-30):** saved files are forced onto the disk before replacing the old one, and the previous version is kept, so a sudden power loss can no longer leave the vault, notes, dates or IDs empty. Restoring works even when a current file is damaged. Photos are never cleaned up against an unreadable ID list.
+- If the vault cannot be read, the list says so and offers Restore, instead of "Nothing here yet".
+- Forms share one layout: a close button, one full-width button, and the keyboard's Next / Enter key moves on and saves. Month and ID type are chosen inside the app; the ID expiry date shows "Choose a date".
+- Notification permission is asked only after saving a date with reminders.
+- Readable letter circles in every colour; matching titles and rows on Security and Backup, which now counts notes, dates and IDs too.
+- **App (needs build-30):** system bars, opening screen and system popups follow the theme chosen in Tools; keyboards are told not to learn what is typed; a missed birthday says "turned".
+- Known, still being checked: on the emulator, reloading the page once left a blank screen because the files were only partly read. Not yet known whether a real phone is affected.
+
+## Earlier (UI v31 to v39, build-28 and build-29)
 - Fixed (UI v39): the tab bar and + no longer cover the results while the keyboard is open; the Settings tab name fits with larger text; messages use the full width; Cancel beside Search is not cut; switching vibration on is felt at once; the vault draws its first screen faster.
 - **Calm and simple (UI v38):** warmer colours, rounder cards, more room, a floating tab bar and a round + button that steps aside while scrolling.
   - Vault: starred logins on top for quick copying; one button per row; Star, Edit and Open inside the opened row (which stays open after starring); filters and sorting behind a button next to Search.

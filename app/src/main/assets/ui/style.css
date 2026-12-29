@@ -757,3 +757,4 @@ html[data-mode=dark] .avatar.letter{color:hsl(var(--h),70%,80%);color:oklch(84% 
 html:not([data-mode]),html:not([data-mode]) body{background:transparent!important}html:not([data-mode]) body::before{display:none}
 #minibar{border-top:0!important;border-left:0!important;border-right:0!important}
 html[data-mode=dark] .score.good{background:#1f3d2c;color:#8fe0b0}html[data-mode=dark] .score.mid{background:#43351a;color:#ffce80}html[data-mode=dark] .score.low{background:#472430;color:#ffa3b1}
+.center{text-align:center;margin-top:18px}
