@@ -917,25 +917,39 @@
     if (e.target.id === 'f_secret' && isIdea()) e.target.select();   // typing replaces the suggestion
     if (e.target.matches && e.target.matches('input,textarea,select')) setTimeout(function () { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
   });
+  function shead(t) { return '<div class="shead"><h2>' + t + '</h2><button class="closex" data-a="close" aria-label="Close">✕</button></div>'; }
+  function endRow(act, id, label) { return '<button class="endrow" data-a="' + act + '" data-id="' + esc(id) + '">' + label + '</button>'; }
+  /* the one main button of a form */
+  function mainBtn() { return [].filter.call(overlay.querySelectorAll('.actions .btn'), function (b) { return !b.classList.contains('ghost') && !b.classList.contains('danger'); }).pop(); }
+  /* the keyboard's Enter / Next / Go key: next box, and on the last one it saves */
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.isComposing || !e.target.matches || !e.target.matches('input')) return;
+    if (e.target.id === 'q') { e.target.blur(); return; }   // searching happens as you type: Enter just puts the keyboard away
+    if (!overlay.contains(e.target)) return;
+    e.preventDefault();
+    var boxes = [].filter.call(overlay.querySelectorAll('input,textarea'), function (x) { return x.type !== 'hidden' && x.type !== 'range' && x.type !== 'date' && !x.disabled && !x.readOnly && x.offsetParent && !x.closest('.gen') && (!x.closest('.morebox') || x.closest('.morebox.open')); });
+    var next = boxes[boxes.indexOf(e.target) + 1], m = mainBtn();
+    if (next) next.focus(); else if (m) m.click();
+  });
   function entrySheet(e) {
     var t = e ? e.type : S.filter === 'BANK' ? 'BANK' : 'WEB', web = t === 'WEB', idea = !e && web ? genPassword(G.len || 16) : '';
     function lab(id, text) { return '<label class="lbl" for="' + id + '">' + text + '</label>'; }
-    sheet('<div class="shead"><h2>' + (e ? 'Edit' : web ? 'New login' : 'New PIN') + '</h2><button class="closex" data-a="close" aria-label="Close">✕</button></div>' +
-      '<label class="lbl" for="f_name" id="l_name">' + (web ? 'Website or app' : 'Bank name') + '</label><input class="in" id="f_name" value="' + esc(e && e.name) + '">' +
-      '<div class="webonly' + (web ? '' : ' hidden') + '">' + lab('f_user', 'Username or email') + '<input class="in" id="f_user" value="' + esc(e && e.username) + '" autocapitalize="none"></div>' +
+    sheet(shead(e ? 'Edit' : web ? 'New login' : 'New PIN') +
+      '<label class="lbl" for="f_name" id="l_name">' + (web ? 'Website or app' : 'Bank name') + '</label><input class="in" id="f_name" autocorrect="off" value="' + esc(e && e.name) + '">' +
+      '<div class="webonly' + (web ? '' : ' hidden') + '">' + lab('f_user', 'Username or email') + '<input class="in" id="f_user" value="' + esc(e && e.username) + '" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"></div>' +
       '<label class="lbl" for="f_secret" id="l_secret">' + (web ? 'Password' : 'Login PIN') + '</label>' +
-      '<div class="pwbox"><input id="f_secret" type="' + (idea ? 'text' : 'password') + '" value="' + esc(e ? e.secret : idea) + '" autocapitalize="none" autocomplete="off" spellcheck="false"' + (web ? '' : ' inputmode="numeric"') + '>' +
+      '<div class="pwbox"><input id="f_secret" type="' + (idea ? 'text' : 'password') + '" value="' + esc(e ? e.secret : idea) + '" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"' + (web ? '' : ' inputmode="numeric"') + '>' +
       '<button class="icon" data-a="toggleSecret">' + svg('eye', 20) + '</button><button class="btn" data-a="gen">New one</button></div>' +
       '<div class="meter"><i id="meterfill"></i></div><div class="pwhint"><span id="strength"></span><span id="ideaHint" class="' + (idea ? '' : 'hidden') + '"> · made for you. Already have one? Tap it and type yours.</span></div>' +
       '<button class="moreopt' + (e ? ' on' : '') + '" data-a="moreOpt" aria-expanded="' + !!e + '">' + svg('chevron', 16) + (e ? ' More details' : ' More options') + '</button>' +
       '<div class="morebox' + (e ? ' open' : '') + '" id="moreBox"><div>' +
       '<div class="seg"><button class="chip' + (web ? ' on' : '') + '" data-a="type" data-t="WEB">Website</button>' +
       '<button class="chip' + (web ? '' : ' on') + '" data-a="type" data-t="BANK">Mobile banking</button></div>' +
-      '<div class="webonly' + (web ? '' : ' hidden') + '">' + lab('f_link', 'Portal link') + '<input class="in" id="f_link" placeholder="https://…" value="' + esc(e && e.link) + '" autocapitalize="none"></div>' +
-      lab('f_totp', '2FA code (optional)') + '<input class="in" id="f_totp" placeholder="Secret or otpauth:// link" value="' + esc(e && e.totp) + '" autocapitalize="none" autocomplete="off">' +
+      '<div class="webonly' + (web ? '' : ' hidden') + '">' + lab('f_link', 'Portal link') + '<input class="in" id="f_link" placeholder="https://…" value="' + esc(e && e.link) + '" inputmode="url" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"></div>' +
+      lab('f_totp', '2FA code (optional)') + '<input class="in" id="f_totp" placeholder="Secret or otpauth:// link" value="' + esc(e && e.totp) + '" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">' +
       '<div id="genBox">' + genPanelHTML(t) + '</div>' + histHTML(e) + '</div></div>' +
-      '<div class="actions tall"><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button>' +
-      (e ? '<button class="btn danger" data-a="del" data-id="' + esc(e.id) + '">Delete</button>' : '') + '</div>');
+      (e ? endRow('del', e.id, 'Delete') : '') +
+      '<div class="actions tall"><button class="btn" data-a="save" data-id="' + esc(e ? e.id : '') + '" data-t="' + t + '">Save</button></div>');
     [['f_name', 200], ['f_link', 500], ['f_user', 300], ['f_secret', 500], ['f_totp', 300]].forEach(function (x) { var el = document.getElementById(x[0]); if (el) el.maxLength = x[1]; });   // same limits the app enforces when saving
     overlay.dataset.type = t; overlay.dataset.idea = idea; overlay.dataset.snap = formState(); showStrength(); if (!e) focusField('f_name');
   }
@@ -947,26 +961,27 @@
   function isIdea() { var f = document.getElementById('f_secret'); return !!f && !!f.value && f.value === overlay.dataset.idea; }
   function refreshIdea() { if (isIdea()) A.gen(); }
   function noteSheet(n) {
-    sheet('<h2>' + (n ? 'Edit note' : 'New note') + '</h2><input class="in" id="n_title" placeholder="Title" value="' + esc(n && n.title) + '">' +
+    sheet(shead(n ? 'Edit note' : 'New note') + '<input class="in" id="n_title" placeholder="Title" value="' + esc(n && n.title) + '">' +
       '<textarea class="in" id="n_body" rows="10" placeholder="Write something…">' + esc(n && n.body) + '</textarea>' +
-      '<div class="actions">' + (n ? '<button class="btn ghost" data-a="copyNote" data-id="' + esc(n.id) + '">Copy</button><button class="btn danger" data-a="delNote" data-id="' + esc(n.id) + '">Delete</button>' : '') +
-      '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="saveNote" data-id="' + esc(n ? n.id : '') + '">Save</button></div>');
+      (n ? '<div class="btnrow"><button class="btn ghost" data-a="copyNote" data-id="' + esc(n.id) + '">Copy</button><button class="btn danger" data-a="delNote" data-id="' + esc(n.id) + '">Delete</button></div>' : '') +
+      '<div class="actions tall"><button class="btn" data-a="saveNote" data-id="' + esc(n ? n.id : '') + '">Save</button></div>');
     if (!n) focusField('n_title');
   }
   function dateSheet(d) {
     var kind = d ? d.kind : 'birthday', rem = d ? d.remind : [0, 1];
     var opts = [[0, 'On the day'], [1, '1 day before'], [3, '3 days before'], [7, '1 week before']];
-    sheet('<h2>' + (d ? 'Edit date' : 'Add date') + '</h2>' +
+    sheet(shead(d ? 'Edit date' : 'New date') +
       '<div class="seg"><button class="chip' + (kind === 'birthday' ? ' on' : '') + '" data-a="dkind" data-k="birthday">🎂 Birthday</button>' +
       '<button class="chip' + (kind === 'important' ? ' on' : '') + '" data-a="dkind" data-k="important">⭐ Important date</button></div>' +
       '<input class="in" id="d_title" placeholder="Name or occasion" value="' + esc(d && d.title) + '">' +
-      '<div style="display:flex;gap:8px"><input class="in" id="d_day" type="number" inputmode="numeric" min="1" max="31" placeholder="Day" value="' + esc(d && d.day) + '">' +
-      '<select class="in" id="d_month">' + MONTHS.map(function (m, i) { return '<option value="' + (i + 1) + '"' + (d && d.month === i + 1 ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>' +
-      '<input class="in" id="d_year" type="number" inputmode="numeric" placeholder="Year (optional)" value="' + esc(d && d.year) + '"></div>' +
-      '<small class="muted">Remind me</small><div class="chips wrap" id="d_rem">' + opts.map(function (o) {
+      '<div class="dmy"><input class="in" id="d_day" type="number" inputmode="numeric" min="1" max="31" placeholder="Day" value="' + esc(d && d.day) + '">' +
+      '<button class="in pickbtn' + (d ? '' : ' empty') + '" data-a="monthOpen" aria-expanded="false"><span>' + (d ? MONTHS[d.month - 1] : 'Month') + '</span>' + svg('chevron', 15) + '</button><input type="hidden" class="in" id="d_month" value="' + esc(d && d.month) + '">' +
+      '<input class="in" id="d_year" type="number" inputmode="numeric" placeholder="Year" aria-label="Year (optional)" value="' + esc(d && d.year) + '"></div>' +
+      '<div class="morebox" id="monthBox"><div><div class="mgrid">' + MONTHS.map(function (m, i) { return '<button class="chip' + (d && d.month === i + 1 ? ' on' : '') + '" data-a="monthPick" data-m="' + (i + 1) + '">' + m + '</button>'; }).join('') + '</div></div></div>' +
+      '<p class="muted dhint">The year is optional. Add it to see the age.</p><small class="muted">Remind me</small><div class="chips wrap" id="d_rem">' + opts.map(function (o) {
         return '<button class="chip' + (rem.indexOf(o[0]) >= 0 ? ' on' : '') + '" data-a="remToggle" data-r="' + o[0] + '">' + o[1] + '</button>';
-      }).join('') + '</div><div class="actions">' + (d ? '<button class="btn danger" data-a="delDate" data-id="' + esc(d.id) + '">Delete</button>' : '') +
-      '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="saveDate" data-id="' + esc(d ? d.id : '') + '" data-k="' + kind + '">Save</button></div>');
+      }).join('') + '</div>' + (d ? endRow('delDate', d.id, 'Delete') : '') +
+      '<div class="actions tall"><button class="btn" data-a="saveDate" data-id="' + esc(d ? d.id : '') + '" data-k="' + kind + '">Save</button></div>');
     overlay.dataset.kind = kind; if (!d) focusField('d_title');
   }
   function loadImgs(box) {
@@ -988,15 +1003,15 @@
   function refreshSlots() { var b = document.getElementById('slots'); b.innerHTML = slotsHTML(); loadImgs(b); }
   function cardSheet(c) {
     draft = { id: c ? c.id : '', front: c ? c.front || '' : '', back: c ? c.back || '' : '', orig: { front: c ? c.front || '' : '', back: c ? c.back || '' : '' }, added: [] };
-    sheet('<h2>' + (c ? 'Edit' : 'Add ID or photo') + '</h2><select class="in" id="c_kind">' + Object.keys(KINDS).map(function (k) {
-      return '<option value="' + k + '"' + ((c ? c.kind : 'aadhaar') === k ? ' selected' : '') + '>' + KINDS[k][0] + ' ' + KINDS[k][1] + '</option>'; }).join('') + '</select>' +
+    var kind = c && KINDS[c.kind] ? c.kind : 'aadhaar';
+    sheet(shead(c ? 'Edit' : 'New ID or photo') + '<input type="hidden" class="in" id="c_kind" value="' + kind + '"><div class="chips wrap" id="c_kinds">' + Object.keys(KINDS).map(function (k) {
+      return '<button class="chip' + (kind === k ? ' on' : '') + '" data-a="kindPick" data-k="' + k + '">' + KINDS[k][0] + ' ' + KINDS[k][1] + '</button>'; }).join('') + '</div>' +
       '<input class="in" id="c_title" placeholder="Name (e.g. My Aadhaar)" value="' + esc(c && c.title) + '">' +
-      '<input class="in" id="c_number" placeholder="ID number (optional)" value="' + esc(c && c.number) + '" autocapitalize="characters">' +
+      '<input class="in" id="c_number" placeholder="ID number (optional)" value="' + esc(c && c.number) + '" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false">' +
       '<label class="muted" style="font-size:13px;margin:4px 6px 2px;display:block">Expiry date (optional, you get reminders)</label><input class="in" id="c_expiry" type="date" value="' + esc(c && c.expiry) + '">' +
       '<div id="slots"></div>' +
       '<input class="in" id="c_note" placeholder="Note (optional)" value="' + esc(c && c.note) + '">' +
-      '<div class="actions">' + (c ? '<button class="btn danger" data-a="delCard" data-id="' + esc(c.id) + '">Delete</button>' : '') +
-      '<button class="btn ghost" data-a="close">Cancel</button><button class="btn" data-a="saveCard">Save</button></div>');
+      (c ? endRow('delCard', c.id, 'Delete') : '') + '<div class="actions tall"><button class="btn" data-a="saveCard">Save</button></div>');
     refreshSlots();
   }
   function viewSheet(c) {
@@ -1067,6 +1082,11 @@
     b.innerHTML = '<div class="banner"><span>' + text + '</span><button class="btn" data-a="' + action + '">' + label + '</button></div>';
   }
 
+  function setMonths(on) {
+    if (on && document.activeElement && document.activeElement.blur) document.activeElement.blur();   // the keyboard makes room for the months
+    document.getElementById('monthBox').classList.toggle('open', on); overlay.querySelector('.pickbtn').setAttribute('aria-expanded', on);
+  }
+  function askReminders() { if (S.dates.length && !N.notificationsOn()) N.requestNotifications(); }
   /* ---------- actions ---------- */
   var A = {
     unlock: function () { N.unlock(); },
@@ -1078,8 +1098,8 @@
       var fab = document.querySelector('.fab'); if (fab) fab.classList.toggle('away', c.classList.contains('open'));   // never on top of an opened row's buttons
     },
     edit: function (t) { entrySheet(find(t.dataset.id)); },
-    add: function () { if (S.tab === 'ids') cardSheet(null); else if (S.tab === 'notes') noteSheet(null); else if (S.tab === 'dates') { dateSheet(null); N.requestNotifications(); } else entrySheet(null); },
-    tab: function (t) { S.tab = t.dataset.t; S.q = ''; S.pages = 1; go('vault'); if (S.tab === 'dates' && !N.notificationsOn()) N.requestNotifications(); },
+    add: function () { if (S.tab === 'ids') cardSheet(null); else if (S.tab === 'notes') noteSheet(null); else if (S.tab === 'dates') dateSheet(null); else entrySheet(null); },
+    tab: function (t) { S.tab = t.dataset.t; S.q = ''; S.pages = 1; go('vault'); },
     editNote: function (t) { noteSheet(S.notes.filter(function (n) { return n.id === t.dataset.id; })[0]); },
     saveNote: function (t) {
       var title = val('n_title').trim(), body = val('n_body');
@@ -1100,15 +1120,23 @@
       overlay.dataset.kind = t.dataset.k; overlay.querySelectorAll('.seg .chip').forEach(function (c) { c.classList.toggle('on', c === t); });
       overlay.querySelector('[data-a=saveDate]').dataset.k = t.dataset.k;
     },
+    monthOpen: function () { setMonths(!document.getElementById('monthBox').classList.contains('open')); },
+    monthPick: function (t) {
+      document.getElementById('d_month').value = t.dataset.m; overlay.querySelectorAll('.mgrid .chip').forEach(function (c) { c.classList.toggle('on', c === t); });
+      var b = overlay.querySelector('.pickbtn'); b.classList.remove('empty'); b.firstChild.textContent = MONTHS[t.dataset.m - 1]; setMonths(false);
+    },
+    kindPick: function (t) { document.getElementById('c_kind').value = t.dataset.k; overlay.querySelectorAll('#c_kinds .chip').forEach(function (c) { c.classList.toggle('on', c === t); }); },
     remToggle: function (t) { t.classList.toggle('on'); },
     saveDate: function (t) {
       var title = val('d_title').trim(), day = parseInt(val('d_day'), 10), month = parseInt(val('d_month'), 10), yr = parseInt(val('d_year'), 10);
       if (!title) return oops('Enter a name');
+      if (!month) { setMonths(true); return oops('Choose a month'); }
       if (!(day >= 1 && day <= 31) || day > new Date(2024, month, 0).getDate()) return oops('Enter a valid day');
       var remind = [].map.call(overlay.querySelectorAll('#d_rem .chip.on'), function (c) { return parseInt(c.dataset.r, 10); });
       var id = t.dataset.id || uid(), d = { id: id, kind: t.dataset.k, title: title, day: day, month: month, year: yr > 0 ? yr : null, remind: remind };
       var i = S.dates.findIndex(function (x) { return x.id === id; }); if (i >= 0) S.dates[i] = d; else S.dates.push(d);
       N.saveDates(JSON.stringify(S.dates)); tick(1); closeOverlay(); renderList(); updateBadge();
+      if (remind.length) setTimeout(askReminders, 500);   // asked once there is something to remind you of
     },
     delDate: function (t) {
       var before = S.dates.slice(), gone = S.dates.filter(function (d) { return d.id === t.dataset.id; })[0];

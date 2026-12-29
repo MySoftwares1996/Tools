@@ -735,3 +735,12 @@ html[data-mode=dark] .nav{background:#262531!important;box-shadow:0 10px 34px rg
 html.kb .nav,html.kb .fab{display:none!important}html.kb #toast{bottom:20px!important}html.kb .sheet:not(.actionsheet){max-height:96vh}
 html.bigtext .nav button.on{flex-grow:3.3}html.bigtext .nav button em{font-size:12.5px}html.bigtext .nav button.on em{max-width:120px}
 #toast{width:max-content;max-width:min(88vw,420px)}.cancelq{flex:none}.open-btn{margin-left:10px}
+
+/* ---------- forms: same layout everywhere, seen on a real phone ---------- */
+.endrow{display:block;width:100%;border:0;background:transparent;color:var(--danger);font:inherit;font-weight:600;font-size:16px;min-height:48px;margin-top:14px;border-radius:999px}.endrow:active{background:color-mix(in srgb,var(--danger) 10%,transparent)}
+.dmy{display:flex;gap:8px}.dmy>*{flex:1;min-width:0}
+.pickbtn{display:flex!important;align-items:center;justify-content:space-between;text-align:left;font:inherit;color:var(--ink);border:0}.pickbtn.empty{color:var(--muted)}
+.pickbtn .ic{flex:none;transform:rotate(90deg);transition:transform .35s var(--ease)}.pickbtn[aria-expanded=true] .ic{transform:rotate(-90deg)}
+.mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:2px 0 14px}.mgrid .chip{margin:0;min-height:46px;padding:8px 4px;justify-content:center;text-align:center}
+.dhint{margin:0 4px 12px;font-size:13px}
+html.kb #n_body{height:calc(100vh - 262px);min-height:96px}

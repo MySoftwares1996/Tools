@@ -203,11 +203,18 @@ class MainActivity : FragmentActivity() {
         Reminders.schedule(this)
         File(cacheDir, "share").deleteRecursively(); File(cacheDir, "camera").deleteRecursively(); File(cacheDir, "scanwork").deleteRecursively(); wipeTemp()
         File(cacheDir, "updates").deleteRecursively()   // the downloaded APK is no longer needed once the app starts
-        AppLog.install(this); applySecure()   // no decrypted leftovers
+        AppLog.install(this); applyBars(); applySecure()   // no decrypted leftovers
 
         val uiDir = UiUpdater.dir(this)
         val loader = WebViewAssetLoader.Builder().addPathHandler("/ui/") { path -> serve(uiDir, path) }.build()
-        web = WebView(this).apply {
+        web = object : WebView(this) {
+            /** Keyboards must not remember names, passwords or notes typed in the vault. */
+            override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
+                val c = super.onCreateInputConnection(outAttrs)
+                outAttrs.imeOptions = outAttrs.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                return c
+            }
+        }.apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             settings.javaScriptEnabled = true
             settings.textZoom = prefs.getInt("text_zoom", 100)
@@ -313,6 +320,20 @@ class MainActivity : FragmentActivity() {
         if (::web.isInitialized)
             web.evaluateJavascript("window.onNative && onNative(${JSONObject.quote(event)}, ${JSONObject.quote(payload.toString())})", null)
     }
+
+    /** Android's own bars follow the theme chosen in the app (0 = same as the phone, 1 = light, 2 = dark), with buttons that stay visible on them. */
+    private fun applyBars() {
+        val night = when (prefs.getInt("theme", 0)) {
+            1 -> false
+            2 -> true
+            else -> resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+        val c = android.graphics.Color.parseColor(if (night) "#131218" else "#F5F4F9")   // same as --bg in style.css
+        window.statusBarColor = c; window.navigationBarColor = c
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(c))
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = !night; isAppearanceLightNavigationBars = !night }
+    }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig); applyBars() }
 
     private fun applySecure() {
         if (prefs.getBoolean("secure", false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -664,7 +685,7 @@ class MainActivity : FragmentActivity() {
             else if (key == "text_zoom") { prefs.edit().putInt(key, v).apply(); runOnUiThread { web.settings.textZoom = v } }
             else if (key == "haptics") prefs.edit().putBoolean("haptics", v == 1).apply()
             else if (key == "remind_hour") { prefs.edit().putInt(key, v).apply(); Reminders.schedule(this@MainActivity) }
-            else prefs.edit().putInt(key, v).apply()
+            else { prefs.edit().putInt(key, v).apply(); if (key == "theme") runOnUiThread { applyBars() } }
         }
         /** A short, gentle vibration for taps (0 = light tick, 1 = success, 2 = warning). Needs no permission. */
         @JavascriptInterface fun haptic(kind: Int) {
