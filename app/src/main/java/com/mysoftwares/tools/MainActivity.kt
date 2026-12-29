@@ -423,8 +423,12 @@ class MainActivity : FragmentActivity() {
         try { block() } catch (e: Exception) { AppLog.add(this, "bridge", e.stackTraceToString()); toast("Something went wrong: ${e.message}") }
     }
 
+    private fun readStore(store: Vault, what: String): String = if (!unlocked) "[]" else try { store.loadText() ?: "[]" } catch (e: Exception) {
+        AppLog.add(this, "storage", "$what: $e"); toast("Your $what could not be read. Restore them from a backup."); "[]"
+    }
+
     private inner class Bridge {
-        @JavascriptInterface fun cards(): String = if (!unlocked) "[]" else try { cardsStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
+        @JavascriptInterface fun cards(): String = readStore(cardsStore, "IDs")
         @JavascriptInterface fun saveCards(json: String) = safe { if (unlocked && !vaultBroken) cardsStore.saveText(JSONArray(json).toString()) }
 
         /** source = "camera" or "gallery"; the result arrives as an "image" event for this slot. */
@@ -465,16 +469,16 @@ class MainActivity : FragmentActivity() {
         @JavascriptInterface fun cleanMedia() = safe {
             if (!unlocked || vaultBroken) return@safe
             val used = HashSet<String>()
-            val arr = JSONArray(cardsStore.loadText() ?: "[]")
+            val arr = JSONArray(cardsStore.loadText() ?: return@safe)   // no readable ID list: never delete photos
             for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); used.add(o.optString("front")); used.add(o.optString("back")) }
             mediaDir.listFiles()?.forEach { f ->
                 if (f.name.removeSuffix(".enc") !in used && System.currentTimeMillis() - f.lastModified() > 10 * 60_000L) f.delete()
             }
         }
 
-        @JavascriptInterface fun notes(): String = if (!unlocked) "[]" else try { notesStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
+        @JavascriptInterface fun notes(): String = readStore(notesStore, "notes")
         @JavascriptInterface fun saveNotes(json: String) = safe { if (unlocked && !vaultBroken) notesStore.saveText(JSONArray(json).toString()) }
-        @JavascriptInterface fun dates(): String = if (!unlocked) "[]" else try { datesStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
+        @JavascriptInterface fun dates(): String = readStore(datesStore, "dates")
         @JavascriptInterface fun saveDates(json: String) = safe { if (unlocked && !vaultBroken) { datesStore.saveText(JSONArray(json).toString()); DatesWidget.refresh(this@MainActivity) } }
         @JavascriptInterface fun trash(): String = if (!unlocked) "[]" else try { trashStore.loadText() ?: "[]" } catch (e: Exception) { "[]" }
         @JavascriptInterface fun saveTrash(json: String) = safe { if (unlocked && !vaultBroken && json.length < 3_000_000) trashStore.saveText(JSONArray(json).toString()) }
@@ -782,9 +786,9 @@ class MainActivity : FragmentActivity() {
                         val root = if (text.trimStart().startsWith("[")) JSONObject().put("entries", JSONArray(text)) else JSONObject(text)
                         val list = Vault.fromJson(root.optJSONArray("entries")?.toString() ?: "[]")
                         // Parse everything first, then write, so a bad file changes nothing.
-                        val notes = root.optJSONArray("notes")?.let { mergeById(notesStore.loadText(), it) }
-                        val dates = root.optJSONArray("dates")?.let { mergeById(datesStore.loadText(), it) }
-                        val cards = root.optJSONArray("cards")?.let { mergeById(cardsStore.loadText(), it) }
+                        val notes = root.optJSONArray("notes")?.let { mergeById(notesStore.loadTextOrNull(), it) }
+                        val dates = root.optJSONArray("dates")?.let { mergeById(datesStore.loadTextOrNull(), it) }
+                        val cards = root.optJSONArray("cards")?.let { mergeById(cardsStore.loadTextOrNull(), it) }
                         root.optJSONObject("media")?.let { m ->
                             m.keys().forEach { id ->
                                 if (MEDIA_ID.matches(id)) cardsStore.saveBytes(File(mediaDir, "$id.enc"), Base64.decode(m.getString(id), Base64.NO_WRAP))

@@ -744,3 +744,7 @@ html.bigtext .nav button.on{flex-grow:3.3}html.bigtext .nav button em{font-size:
 .mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:2px 0 14px}.mgrid .chip{margin:0;min-height:46px;padding:8px 4px;justify-content:center;text-align:center}
 .dhint{margin:0 4px 12px;font-size:13px}
 html.kb #n_body{height:calc(100vh - 262px);min-height:96px}
+/* letter circles: every colour equally readable (the old yellow and teal ones were too pale) */
+.avatar.letter{background:hsla(var(--h),70%,60%,.22);color:hsl(var(--h),60%,32%);color:oklch(46% .13 var(--h))}
+html[data-mode=dark] .avatar.letter{color:hsl(var(--h),70%,80%);color:oklch(84% .09 var(--h))}
+@media (prefers-color-scheme:dark){html:not([data-mode]) .avatar.letter{color:hsl(var(--h),70%,80%);color:oklch(84% .09 var(--h))}}

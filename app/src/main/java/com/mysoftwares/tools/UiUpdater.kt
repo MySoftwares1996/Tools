@@ -31,7 +31,9 @@ object UiUpdater {
 
     /** After an APK update the bundled screens may be newer than a downloaded copy: drop the stale copy. */
     fun dropStale(ctx: Context) {
-        if (downloadedVersion(ctx) <= bundledVersion(ctx)) dir(ctx).deleteRecursively()
+        // an emptied file (sudden power loss) would leave a blank app: go back to the screens inside the APK
+        val damaged = listOf("index.html", "app.js", "style.css").any { File(dir(ctx), it).length() == 0L }
+        if (damaged || downloadedVersion(ctx) <= bundledVersion(ctx)) dir(ctx).deleteRecursively()
     }
 
     private val running = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -84,10 +86,10 @@ object UiUpdater {
             require(SAFE_NAME.matches(name) && name.substringAfterLast('.') in Config.UI_FILE_TYPES) { "bad file name" }
             val bytes = fetch(BASE + name)
             if (!UiVerify.fileMatches(name, bytes, sums)) { tmp.deleteRecursively(); throw SecurityException("Interface update rejected: $name does not match its signature") }
-            File(tmp, name).writeBytes(bytes)
+            SafeFile.writeSynced(File(tmp, name), bytes)
         }
         require(File(tmp, "index.html").isFile && File(tmp, "app.js").isFile) { "incomplete ui update" }
-        File(tmp, "manifest.json").writeBytes(manifestBytes)
+        SafeFile.writeSynced(File(tmp, "manifest.json"), manifestBytes)
         val cur = dir(ctx)
         cur.deleteRecursively()
         if (!tmp.renameTo(cur)) error("could not install ui")

@@ -6,8 +6,6 @@ import android.security.keystore.KeyProperties
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -32,7 +30,8 @@ data class Entry(
 )
 
 /** Everything is stored as AES-256-GCM encrypted files; the key lives in the Android Keystore. */
-class Vault(context: Context, name: String = "vault.bin") {
+class Vault(context: Context, private val name: String = "vault.bin") {
+    private val ctx = context.applicationContext ?: context
     private val file = File(context.filesDir, name)
 
     private fun key(): SecretKey = synchronized(ALIAS) { loadOrCreateKey() }
@@ -51,38 +50,42 @@ class Vault(context: Context, name: String = "vault.bin") {
         }.generateKey()
     }
 
-    /** Decrypted text of this file, or null if nothing was saved yet. */
+    /** Decrypted text of this file, or null if nothing was saved yet. Falls back to the previous version if the file was cut off or damaged. */
     @Synchronized fun loadText(): String? {
-        if (!file.exists()) return null
-        val raw = file.readBytes()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
-        return String(cipher.doFinal(raw, 12, raw.size - 12))
+        // An emptied notes/dates/IDs file with no earlier version holds nothing to protect. The logins file always reports it.
+        if (name != "vault.bin" && file.exists() && file.length() == 0L && SafeFile.backupOf(file).length() == 0L) {
+            AppLog.add(ctx, "storage", "$name was empty"); return null
+        }
+        return try {
+            SafeFile.read(file, { String(decrypt(it)) }) { why -> AppLog.add(ctx, "storage", "$name was damaged (${why ?: "empty"}), used the previous version") }
+        } catch (e: Exception) {
+            val keep = File(file.parentFile, file.name + ".damaged")   // never lose what could not be read
+            try { if (file.length() > 0 && !keep.exists()) file.copyTo(keep) } catch (x: Exception) { }
+            throw e
+        }
     }
 
-    @Synchronized fun saveText(text: String) {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeBytes(cipher.iv + cipher.doFinal(text.toByteArray()))
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    }
+    /** For restoring a backup: a damaged file must not stop the restore that repairs it. */
+    fun loadTextOrNull(): String? = try { loadText() } catch (e: Exception) { AppLog.add(ctx, "storage", "$name could not be read: $e"); null }
 
-    /** Encrypts raw bytes (photos) with the same Keystore key: iv + ciphertext. */
-    @Synchronized fun saveBytes(target: File, plain: ByteArray) {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val tmp = File(target.parentFile, target.name + ".tmp")
-        tmp.writeBytes(cipher.iv + cipher.doFinal(plain))
-        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    }
-
-    @Synchronized fun loadBytes(source: File): ByteArray {
-        val raw = source.readBytes()
+    private fun decrypt(raw: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
         return cipher.doFinal(raw, 12, raw.size - 12)
     }
+
+    private fun encrypt(plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        return cipher.iv + cipher.doFinal(plain)
+    }
+
+    @Synchronized fun saveText(text: String) = SafeFile.replace(file, encrypt(text.toByteArray()), keepPrevious = true)
+
+    /** Encrypts raw bytes (photos) with the same Keystore key: iv + ciphertext. */
+    @Synchronized fun saveBytes(target: File, plain: ByteArray) = SafeFile.replace(target, encrypt(plain))
+
+    @Synchronized fun loadBytes(source: File): ByteArray = decrypt(source.readBytes())
 
     fun load(): List<Entry> = loadText()?.let(::fromJson) ?: emptyList()
     fun save(entries: List<Entry>) = saveText(toJson(entries))

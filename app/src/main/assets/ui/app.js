@@ -839,7 +839,7 @@
     if (e.type !== 'WEB') return '<div class="avatar">🏦</div>';
     var h = 0, n = e.name || '?'; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) % 360;
     var ch = (n.replace(/[^A-Za-z0-9\u0900-\u0DFF]/g, '')[0] || '🌐').toUpperCase();
-    return '<div class="avatar letter" style="background:hsla(' + h + ',70%,60%,.22);color:hsl(' + h + ',55%,48%)">' + esc(ch) + '</div>';
+    return '<div class="avatar letter" style="--h:' + h + '">' + esc(ch) + '</div>';
   }
   function cardHTML(e) {
     var web = e.type === 'WEB', id = ' data-id="' + esc(e.id) + '"';
