@@ -52,5 +52,21 @@ exports.cases = [
     await menu('renameScan'); assert.ok(await p.isVisible('#rn_t')); await p.click('[data-a=close]'); await p.waitForTimeout(300); await menu('shareScan'); assert.ok((await calls()).includes('N.shareScan'));
     assert.ok(!(await p.$('#viewer')), 'the menu button must not open the scan'); await menu('askDelScan'); assert.ok(!(await calls()).includes('N.deleteScan')); await p.click('#overlay [data-a=close]'); await p.waitForTimeout(300); assert.ok(!(await calls()).includes('N.deleteScan'));
     await menu('askDelScan'); await p.click('#overlay [data-a=delScan]'); assert.ok((await calls()).includes('N.deleteScan')); assert.deepStrictEqual(errors, []); await p.close();
+  } },
+  { name: 'keyboard open: bar and + make room, and the field and Save stay visible', run: async (browser, h, assert) => {
+    const { page: p, errors } = await h.open(browser); const size = height => p.setViewportSize({ width: 390, height });
+    await p.click('#q'); await size(440); await p.waitForTimeout(300); assert.ok(!(await p.isVisible('.nav')) && !(await p.isVisible('.fab')));
+    await size(800); await p.waitForTimeout(300); assert.ok(await p.isVisible('.nav') && await p.isVisible('.fab'), 'they return when it closes');
+    await p.click('.cancelq'); await p.waitForTimeout(400); await p.click('[data-a=add]'); await p.waitForTimeout(500); await size(400);
+    for (const f of ['#f_name', '#f_user', '#f_secret']) { await p.click(f); await p.waitForTimeout(900); const r = await p.evaluate(f => { const a = document.querySelector(f).getBoundingClientRect(), s = document.querySelector('.actions .btn').getBoundingClientRect(); return { top: a.top, bottom: a.bottom, save: s.top, end: s.bottom, H: innerHeight }; }, f); assert.ok(r.top >= 0 && r.bottom <= r.save && r.end <= r.H, f + ' ' + JSON.stringify(r)); }
+    await p.setViewportSize({ width: 800, height: 390 }); await p.waitForTimeout(300); assert.ok(!(await p.evaluate(() => document.documentElement.classList.contains('kb'))), 'turning the phone is not a keyboard'); assert.deepStrictEqual(errors, []); await p.close();
+  } },
+  { name: 'every tab name fits with extra large text, and messages are not squeezed', run: async (browser, h, assert) => {
+    for (const width of [340, 390]) {
+      const { page: p } = await h.open(browser, { width }); await p.evaluate(() => { window.__st.settings.textZoom = 130; window.onNative('unlocked', window.Native.state()); });
+      for (const t of ['vault', 'notes', 'dates', 'ids', 'scan', 'settings']) { await tab(p, t); await p.evaluate(() => document.querySelectorAll('.nav em').forEach(e => e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * 1.3 + 'px')); await p.waitForTimeout(700);
+        const r = await p.evaluate(() => { const b = document.querySelector('.nav button.on'), e = b.querySelector('em'); return { need: e.scrollWidth, got: e.clientWidth, right: e.getBoundingClientRect().right, edge: b.getBoundingClientRect().right }; }); assert.ok(r.need <= r.got + 1 && r.right <= r.edge, width + ' ' + t + ' ' + JSON.stringify(r)); }
+      await tab(p, 'vault'); await p.evaluate(() => { window.__lastBack = 0; window.Tools.back(); }); await p.waitForTimeout(400); assert.ok(await p.evaluate(() => document.getElementById('toast').getBoundingClientRect().height) < 60, 'one line'); await p.close();
+    }
   } }
 ];

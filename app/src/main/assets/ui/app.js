@@ -76,6 +76,13 @@
     var mb = document.getElementById('minibar'), h = document.querySelector('#app h1');
     if (!mb) return; mb.firstChild.textContent = h ? h.textContent : ''; mb.classList.remove('on');
   }
+  /* keyboard open: the tab bar and + make room for what you are typing or searching */
+  var fullH = window.innerHeight, fullW = window.innerWidth;
+  function keyboard() {
+    if (window.innerWidth !== fullW) { fullW = window.innerWidth; fullH = window.innerHeight; } else fullH = Math.max(fullH, window.innerHeight);
+    document.documentElement.classList.toggle('kb', window.innerHeight < fullH - 140);
+  }
+  window.addEventListener('resize', keyboard);
   var lastY = 0;
   window.addEventListener('scroll', function () {
     var fab = document.querySelector('.fab'), y = window.scrollY;
@@ -276,6 +283,7 @@
     var t = S.info.theme || 0, h = document.documentElement;
     var dark = t === 2 || (t === 0 && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
     h.setAttribute('data-mode', dark ? 'dark' : 'light');
+    h.classList.toggle('bigtext', (S.info.textZoom || 100) > 100);
     if (S.info.accent) h.setAttribute('data-accent', S.info.accent); else h.removeAttribute('data-accent');
   }
   /* ---------- settings ---------- */
@@ -668,7 +676,7 @@
     if (chips) document.getElementById('list').insertAdjacentHTML('beforeend', '<div class="also" style="grid-column:1/-1"><div class="gh">Also found in</div><div class="chips wrap">' + chips + '</div></div>');
   }
   //   // security count is only recomputed when not searching (it cannot change while typing)
-  var FIRST_ROWS = 24, REST = 0;
+  var FIRST_ROWS = 14, REST = 0;
   function addRows(rows, more) {
     var L = document.getElementById('list'); if (!L || S.screen !== 'vault' || S.tab !== 'vault') return;
     var part = document.createElement('div'); part.innerHTML = rows.slice(0, 8).map(cardHTML).join('') + (rows.length > 8 ? '' : more); a11y(part);
@@ -1163,7 +1171,7 @@
       overlay.querySelector('.sheet').classList.add('actionsheet');
     },
     setS: function (t) { N.setSetting(t.dataset.k, parseInt(t.dataset.v, 10)); var sv = parseInt(t.dataset.v, 10), sk = { auto_lock_s: 'autoLockSec', clip_s: 'clipSec', theme: 'theme', accent: 'accent', secure: 'secure', widget_names: 'widgetNames', text_zoom: 'textZoom', remind_hour: 'remindHour', haptics: 'haptics' }[t.dataset.k];
-      S.info[sk] = (sk === 'secure' || sk === 'widgetNames' || sk === 'haptics') ? sv === 1 : sv; applyTheme();
+      S.info[sk] = (sk === 'secure' || sk === 'widgetNames' || sk === 'haptics') ? sv === 1 : sv; applyTheme(); if (sk === 'haptics' && sv === 1) tick(1);   // feel it straight away
       if (t.classList.contains('switch')) { t.classList.toggle('on', sv === 1); t.setAttribute('aria-checked', sv === 1 ? 'true' : 'false'); t.dataset.v = sv === 1 ? 0 : 1; }
       else if (S.screen === 'vault' && S.tab === 'settings') renderList();   // shows the new value; the page stays where it is
     },

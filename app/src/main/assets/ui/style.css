@@ -730,3 +730,8 @@ html[data-mode=dark] .nav{background:#262531!important;box-shadow:0 10px 34px rg
 .entry .name .ic{display:inline-block;margin-left:3px}
 .asgroup .swrow .swatch.on{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--ink)}
 .nav button.on .badge{display:none}
+
+/* keyboard open, larger text, messages */
+html.kb .nav,html.kb .fab{display:none!important}html.kb #toast{bottom:20px!important}html.kb .sheet:not(.actionsheet){max-height:96vh}
+html.bigtext .nav button.on{flex-grow:3.3}html.bigtext .nav button em{font-size:12.5px}html.bigtext .nav button.on em{max-width:120px}
+#toast{width:max-content;max-width:min(88vw,420px)}.cancelq{flex:none}.open-btn{margin-left:10px}

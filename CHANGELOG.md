@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (UI v31)
+- Fixed (UI v39): the tab bar and + no longer cover the results while the keyboard is open; the Settings tab name fits with larger text; messages use the full width; Cancel beside Search is not cut; switching vibration on is felt at once; the vault draws its first screen faster.
 - **Calm and simple (UI v38):** warmer colours, rounder cards, more room, a floating tab bar and a round + button that steps aside while scrolling.
   - Vault: starred logins on top for quick copying; one button per row; Star, Edit and Open inside the opened row (which stays open after starring); filters and sorting behind a button next to Search.
   - Add login: three fields with a strong password suggested; the rest under More options. A bank PIN is never suggested unless asked for.
