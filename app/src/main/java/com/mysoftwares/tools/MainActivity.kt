@@ -328,6 +328,16 @@ class MainActivity : FragmentActivity() {
             2 -> true
             else -> resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
         }
+        // Android 12+: the opening screen and system popups also follow the theme chosen in Tools (AUTO = same as the phone)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val (mode, splash) = when (prefs.getInt("theme", 0)) {
+                1 -> android.app.UiModeManager.MODE_NIGHT_NO to R.style.Theme_Tools_SplashLight
+                2 -> android.app.UiModeManager.MODE_NIGHT_YES to R.style.Theme_Tools_SplashDark
+                else -> android.app.UiModeManager.MODE_NIGHT_AUTO to R.style.Theme_Tools
+            }
+            getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(mode)
+            splashScreen.setSplashScreenTheme(splash)
+        }
         val c = android.graphics.Color.parseColor(if (night) "#131218" else "#F5F4F9")   // same as --bg in style.css
         window.statusBarColor = c; window.navigationBarColor = c
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(c))

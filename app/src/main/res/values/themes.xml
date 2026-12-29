@@ -7,5 +7,9 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <item name="android:colorAccent">#514DC6</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#F5F4F9</item>
     </style>
+    <!-- opening screen when Light or Dark was chosen in Tools, whatever the phone uses -->
+    <style name="Theme.Tools.SplashLight"><item name="android:windowSplashScreenBackground" tools:targetApi="31">#F5F4F9</item></style>
+    <style name="Theme.Tools.SplashDark"><item name="android:windowSplashScreenBackground" tools:targetApi="31">#131218</item></style>
 </resources>

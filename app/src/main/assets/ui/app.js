@@ -1074,13 +1074,12 @@
   /* a new backup password protects every password you own, so it must be hard to guess (restoring older backups still accepts any password) */
   function backupPwOk(pw) { return pw.length >= 8; }   // 8+ characters; the meter below only advises
   function pwSheet(confirm, action) {
-    sheet('<h2>' + (action === 'setpw' ? (S.info.backupPw ? 'Change backup password' : 'Set backup password') : confirm ? 'Set backup password' : 'Backup password') + '</h2>' +
+    sheet(shead(action === 'setpw' && S.info.backupPw ? 'Change backup password' : confirm ? 'Set backup password' : 'Backup password') +
       (confirm ? '<p class="muted">You need this password to restore. If you forget it, the backup cannot be opened.' + (action === 'setpw' && S.info.backupPw ? ' Backups you already made keep the password they were made with.' : ' It is saved on this phone (encrypted) and used for every backup, so you are not asked again.') + '</p>' : '') +
       '<input class="in" id="pw1" type="password" placeholder="' + (confirm ? 'Password (8+ characters)' : 'Password') + '">' +
       (confirm ? '<div class="meter"><i id="pwMeter"></i></div><p class="muted" id="pwHint" style="margin:4px 4px 10px;font-size:13px">Use 8 or more characters. Longer is safer.</p>' : '') +
       (confirm ? '<input class="in" id="pw2" type="password" placeholder="Repeat password">' : '') +
-      '<div class="actions"><button class="btn ghost" data-a="close">Cancel</button>' +
-      '<button class="btn" data-a="pwOk" data-do="' + action + '" data-confirm="' + (confirm ? 1 : 0) + '">OK</button></div>');
+      '<div class="actions tall"><button class="btn" data-a="pwOk" data-do="' + action + '" data-confirm="' + (confirm ? 1 : 0) + '">' + (action === 'setpw' ? 'Save' : action === 'backup' ? 'Back up' : action === 'restore' ? 'Restore' : 'Continue') + '</button></div>');
   }
   function banner(text, label, action) {
     var b = document.getElementById('bannerBox'); if (!b) return;
